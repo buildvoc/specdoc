@@ -211,13 +211,12 @@ function taskNoteSummary (metadata) {
   if (!id) return null
   const tags = normalizeTags(metadata.tags)
   if (!tags.some(tag => tag === 'spec' || tag === 'task' || tag === 'tasks')) return null
-  const project = projectForAlias(id)
   return {
     id,
     title: String(metadata.title || id),
     url: `${HD2_URL}/n/${encodeURIComponent(id)}`,
-    namespace: project.namespace,
-    projectName: project.displayName,
+    namespace: 'local/tasks',
+    projectName: 'Tasks',
     tags,
     publiclyVisible: metadata.permissions?.publiclyVisible === true,
     changed: metadata.updatedAt || null
@@ -352,9 +351,19 @@ function sendText (res, status, text) {
   res.end(text)
 }
 
+const specdocTaskChatHandler = require('./task-chat').createHandler({
+  hdFetchJson, taskNoteSummary, readJsonBody, sendJson,
+  writeRealtime: args => require('./task-realtime').writeRealtime({
+    ...args, base: HD2_URL,
+    verify: async () => (await hdFetchJson('/api/v2/notes/' + encodeURIComponent(args.noteId))).content
+  }),
+  invalidate: () => { cache.expires = 0; taskCache.expires = 0 }
+})
+
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`)
+    if (await specdocTaskChatHandler(req, res, u)) return
     const updateRoute = /^\/api\/specs\/([^/]+)\/update$/.exec(u.pathname)
 
 

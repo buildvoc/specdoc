@@ -1,0 +1,12 @@
+<section class="task-chat" aria-label="Task chat">
+  <h2>Task chat <small>Hermes · local model</small></h2>
+  <label>Task list <select id="task-chat-note" disabled><option>Loading task notes…</option></select></label>
+  <div id="task-chat-messages" role="log" aria-live="polite"></div>
+  <form id="task-chat-form"><textarea id="task-chat-input" rows="2" maxlength="4000" placeholder="Add tasks, ask what's outstanding, or mark a task complete…" aria-label="Message to task chat" required></textarea><button id="task-chat-send" type="submit" disabled>Send</button></form>
+  <details id="task-chat-terminal-panel" open>
+    <summary>Hermes live terminal <small>· read-only model reasoning and output</small></summary>
+    <pre id="task-chat-terminal" tabindex="0" aria-label="Live Hermes output">Ready for a task chat request.</pre>
+  </details>
+  <div id="task-chat-proposal" hidden><strong>Proposed changes</strong><ul id="task-chat-ops"></ul><button type="button" id="task-chat-apply">Confirm changes</button> <button type="button" id="task-chat-discard">Discard</button></div>
+  <p id="task-chat-status" role="status">No changes are written until you confirm.</p>
+</section>

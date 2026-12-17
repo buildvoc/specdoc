@@ -1513,9 +1513,11 @@ function taskPage (tasks, params, sourceAt) {
 .readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
 .board{align-items:stretch}.col{max-width:420px}.empty{color:var(--muted);font-size:13px}.toolbar select{min-width:160px}
 .task-actions{display:flex;gap:8px;align-items:center;margin-top:10px}.task-action-status{font-size:12px;color:var(--muted)}
+${TASK_CHAT_CSS}
 </style></head><body class="board-page">
 <header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <main><div class="page-heading"><div><h1>Tasks</h1><p class="context">Markdown checkboxes stored in HedgeDoc notes</p></div></div>
+${TASK_CHAT_HTML}
 <form class="toolbar" method="get" action="/">
 <input type="hidden" name="mode" value="tasks">
 <div class="search"><input type="search" name="q" value="${esc(q)}" placeholder="Filter these tasks" aria-label="Filter these tasks"></div>
@@ -1552,6 +1554,7 @@ async function toggleMarkdownTask (button) {
     button.disabled = false
   }
 }
+${TASK_CHAT_JS}
 </script>
 </body></html>`
 }
@@ -1605,9 +1608,18 @@ async function readIssueBody (req, maxBytes = 16384) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+const specdocTaskChatHandler = require('./task-chat').createHandler({
+  SOURCE, PUBLIC_ONLY, HERMES_HOST, readRequestBody, send,
+  invalidate: () => { markdownTaskCache.expires = 0; cache.expires = 0 }
+})
+const TASK_CHAT_HTML = fs.readFileSync(path.join(__dirname, 'task-chat-ui.html'), 'utf8')
+const TASK_CHAT_CSS = fs.readFileSync(path.join(__dirname, 'task-chat-ui.css'), 'utf8')
+const TASK_CHAT_JS = fs.readFileSync(path.join(__dirname, 'task-chat-ui.js'), 'utf8')
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`)
+    if (await specdocTaskChatHandler(req, res, url)) return
 
     if (req.method === 'GET' && url.pathname === '/refresh-status') {
       return send(
@@ -1860,7 +1872,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (req.method !== 'GET' && !(req.method === 'POST' && (url.pathname === '/api/issues' || /^\/api\/llm\/tasks\/[^/]+\/(approve|dismiss)$/.test(url.pathname)))) return send(res, 405, 'text/plain; charset=utf-8', 'method not allowed\n', { allow: 'GET, POST' })
+    if (req.method !== 'GET' && !(req.method === 'POST' && (url.pathname === '/api/issues' || url.pathname === '/api/tasks/toggle' || /^\/api\/llm\/tasks\/[^/]+\/(approve|dismiss)$/.test(url.pathname)))) return send(res, 405, 'text/plain; charset=utf-8', 'method not allowed\n', { allow: 'GET, POST' })
     if (staticFile(res, url.pathname)) return
 
     if (req.method === 'GET' && url.pathname === '/api/llm/tasks') {

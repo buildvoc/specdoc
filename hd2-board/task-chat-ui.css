@@ -1,0 +1,51 @@
+.task-chat{border:1px solid var(--border);border-radius:8px;padding:14px;margin:12px 0;background:var(--surface);max-width:900px}
+.task-chat h2{font-size:16px;margin:0 0 10px}.task-chat small{font-size:12px;font-weight:normal;color:var(--muted)}
+.task-chat label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.task-chat select{max-width:100%}
+#task-chat-messages{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:10px 0}
+#task-chat-messages p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:8px;border:1px solid var(--border);border-radius:6px}
+#task-chat-form{display:flex;gap:8px;align-items:flex-end}#task-chat-input{flex:1;min-width:0;resize:vertical}
+#task-chat-proposal{margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:6px}#task-chat-status{font-size:12px;color:var(--muted);margin:8px 0 0}
+
+#task-chat-terminal-panel{margin-top:12px;border:1px solid var(--border);border-radius:6px;padding:8px 10px}
+#task-chat-terminal-panel summary{cursor:pointer;font-weight:600}
+#task-chat-terminal{box-sizing:border-box;margin:8px 0 0;padding:12px;background:#101820;color:#c6efd0;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;height:220px;overflow:auto;border-radius:5px;tab-size:4}
+
+/* Compact task-only phone layout. Repository administration remains on Specifications. */
+@media (max-width: 760px) {
+  body:has(.task-chat) .app-header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; padding:10px 12px 0; }
+  body:has(.task-chat) .app-header .brand { font-size:19px; }
+  body:has(.task-chat) .app-header .app-nav { grid-column:1/-1; grid-row:2; order:0; padding-bottom:6px; }
+  body:has(.task-chat) .app-header .header-actions { grid-column:2; grid-row:1; margin:0; }
+  body:has(.task-chat) .header-actions > :not(.readonly-badge) { display:none !important; }
+  body:has(.task-chat) :is(#repo-sync-panel,#wiki-sync-panel) { display:none !important; }
+  body:has(.task-chat) main { padding:14px 12px; min-width:0; }
+  body:has(.task-chat) .page-heading { margin-bottom:10px; }
+  body:has(.task-chat) .page-heading h1 { font-size:22px; }
+  .task-chat { width:100%; min-width:0; padding:10px; margin:8px 0 12px; }
+  .task-chat h2 { margin-bottom:6px; }
+  .task-chat label { display:grid; grid-template-columns:auto minmax(0,1fr); }
+  .task-chat select { width:100%; }
+  .task-chat :is(input,textarea,select) { font-size:16px; }
+  #task-chat-messages { max-height:150px; margin:8px 0; }
+  #task-chat-messages p { padding:6px 8px; }
+  #task-chat-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; gap:6px; }
+  #task-chat-input { width:100%; min-height:56px; padding:8px; }
+  #task-chat-send { min-width:56px; }
+  #task-chat-terminal-panel { margin-top:8px; min-width:0; padding:7px; }
+  #task-chat-terminal { height:138px; max-width:100%; padding:8px; font-size:11px; }
+  #task-chat-proposal { overflow-wrap:anywhere; padding:8px; }
+  #task-chat-proposal ul { padding-left:20px; }
+  #task-chat-proposal button { margin:3px 0; }
+  body:has(.task-chat) .toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  body:has(.task-chat) .toolbar .search { grid-column:1/-1; width:100%; }
+  body:has(.task-chat) .toolbar .search input { padding:8px 10px; }
+  body:has(.task-chat) .toolbar label { display:flex; flex-direction:column; gap:3px; min-width:0; }
+  body:has(.task-chat) .toolbar select { min-width:0; width:100%; max-width:100%; font-size:16px; }
+  body:has(.task-chat) :is(button,.button,select,.app-nav a) { min-height:44px; }
+  body:has(.task-chat) .board-summary { margin-bottom:10px; overflow-wrap:anywhere; }
+  body:has(.task-chat) .board { display:block; overflow:visible; }
+  body:has(.task-chat) .board .col { width:100%; max-width:none; margin-bottom:16px; }
+  body:has(.task-chat) .task-card { padding:10px 12px; gap:6px; }
+  body:has(.task-chat) .task-card h3 { padding-right:0; }
+  body:has(.task-chat) .task-actions { margin-top:2px; flex-wrap:wrap; }
+}
