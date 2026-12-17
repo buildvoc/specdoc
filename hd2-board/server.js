@@ -268,6 +268,7 @@ const STATUSES = [
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('SPECDOC_BOARD_PORT must be 1..65535')
 
 let cache = { expires: 0, at: null, specs: [] }
+let markdownTaskCache = { expires: 0, at: null, tasks: [] }
 
 const REFRESH_SCRIPT = path.join(ROOT, 'refresh-specdoc-board.sh')
 const REFRESH_LOG = path.join(ROOT, 'logs', 'specdoc-refresh.log')
@@ -284,10 +285,10 @@ function esc (value) {
     .replaceAll("'", '&#39;')
 }
 
-async function sourceJson (pathname) {
+async function sourceJson (pathname, timeoutMs = FETCH_TIMEOUT_MS) {
   const res = await fetch(`${SOURCE}${pathname}`, {
     headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    signal: AbortSignal.timeout(timeoutMs)
   })
   const text = await res.text()
   if (!res.ok) throw new Error(`adapter ${pathname}: HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
@@ -468,6 +469,31 @@ function filterSpecs (specs, params) {
     if (ns && spec.namespace !== ns) return false
     if (!q) return true
     const haystack = [spec.title, spec.abstract, spec.author, spec.namespace, ...(spec.tags || [])].join(' ').toLowerCase()
+    return q.split(/\s+/).every(word => haystack.includes(word))
+  })
+}
+
+async function loadMarkdownTasks (fresh = false) {
+  if (!fresh && Date.now() < markdownTaskCache.expires) return markdownTaskCache
+  const data = await sourceJson(`/api/tasks${PUBLIC_ONLY ? '?public=true' : ''}`, Math.max(FETCH_TIMEOUT_MS, 30000))
+  if (!data || !Array.isArray(data.tasks)) throw new Error('adapter returned an invalid /api/tasks response')
+  markdownTaskCache = {
+    expires: Date.now() + CACHE_SECONDS * 1000,
+    at: data.at || new Date().toISOString(),
+    tasks: data.tasks
+  }
+  return markdownTaskCache
+}
+
+function filterMarkdownTasks (tasks, params) {
+  const q = String(params.get('q') || '').trim().toLowerCase()
+  const status = String(params.get('status') || '').trim()
+  const ns = String(params.get('ns') || '').trim()
+  return tasks.filter(task => {
+    if (status && task.status !== status) return false
+    if (ns && task.namespace !== ns) return false
+    if (!q) return true
+    const haystack = [task.text, task.noteTitle, task.projectName, task.namespace].join(' ').toLowerCase()
     return q.split(/\s+/).every(word => haystack.includes(word))
   })
 }
@@ -857,7 +883,7 @@ function page (specs, params, sourceAt) {
 .llm-task-approved{border-color:var(--success)}
 </style>
 </head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Board</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <form class="refresh-form" onsubmit="refreshSpecs(event,this)">
   <label for="refresh-path">Code path</label>
   <input id="refresh-path" name="path" type="text" value="${esc(refreshPath)}" spellcheck="false">
@@ -1430,6 +1456,106 @@ loadLlmTasks()
 </body></html>`
 }
 
+
+function taskPage (tasks, params, sourceAt) {
+  const q = String(params.get('q') || '')
+  const statusFilter = String(params.get('status') || '')
+  const selectedNamespace = String(params.get('ns') || '').trim()
+  const visible = filterMarkdownTasks(tasks, params)
+  const namespaces = [...new Set(tasks.map(task => task.namespace).filter(Boolean))].sort()
+  const taskStatuses = [['open', 'Open'], ['done', 'Done']]
+  const buckets = new Map(taskStatuses.map(([key]) => [key, []]))
+
+  for (const task of visible) (buckets.get(task.status) || buckets.get('open')).push(task)
+  for (const bucket of buckets.values()) {
+    bucket.sort((a, b) => String(b.changed || '').localeCompare(String(a.changed || '')) || Number(a.line || 0) - Number(b.line || 0))
+  }
+
+  const taskCard = task => `<article class="card task-card"
+    data-note-id="${esc(task.noteId)}"
+    data-line="${esc(task.line)}"
+    data-raw="${esc(task.raw)}"
+    data-done="${task.done ? 'true' : 'false'}">
+    <h3><a href="${esc(task.noteUrl)}" target="_blank" rel="noreferrer">${esc(task.text)}</a></h3>
+    <div class="card-meta">
+      <span class="ns">${esc(task.namespace || '')}</span>
+      <span>${esc(task.noteTitle || task.noteId)}</span>
+      <span>line ${esc(task.line)}</span>
+      ${task.changed ? `<time datetime="${esc(task.changed)}" title="${esc(task.changed)}">${esc(relativeTime(task.changed))}</time>` : ''}
+    </div>
+    <div class="task-actions">
+      <button type="button" onclick="toggleMarkdownTask(this)">${task.done ? 'Reopen' : 'Complete'}</button>
+      <span class="task-action-status" aria-live="polite"></span>
+    </div>
+  </article>`
+
+  const cols = taskStatuses.map(([key, label]) => {
+    const cards = buckets.get(key).map(taskCard).join('')
+    return `<section class="col" data-status="${esc(key)}">
+      <h2><span class="status-dot" aria-hidden="true"></span>${esc(label)} <span class="count">${buckets.get(key).length}</span></h2>
+      ${cards || '<p class="empty">No tasks in this state.</p>'}
+    </section>`
+  }).join('')
+
+  const options = namespaces.map(ns => {
+    const task = tasks.find(item => item.namespace === ns)
+    return `<option value="${esc(ns)}"${selectedNamespace === ns ? ' selected' : ''}>${esc(task?.projectName || ns)}</option>`
+  }).join('')
+
+  const statusOptions = taskStatuses
+    .map(([key, label]) => `<option value="${esc(key)}"${statusFilter === key ? ' selected' : ''}>${esc(label)}</option>`)
+    .join('')
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(TITLE)} · Tasks</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
+<style>
+.readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
+.board{align-items:stretch}.col{max-width:420px}.empty{color:var(--muted);font-size:13px}.toolbar select{min-width:160px}
+.task-actions{display:flex;gap:8px;align-items:center;margin-top:10px}.task-action-status{font-size:12px;color:var(--muted)}
+</style></head><body class="board-page">
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<main><div class="page-heading"><div><h1>Tasks</h1><p class="context">Markdown checkboxes stored in HedgeDoc notes</p></div></div>
+<form class="toolbar" method="get" action="/">
+<input type="hidden" name="mode" value="tasks">
+<div class="search"><input type="search" name="q" value="${esc(q)}" placeholder="Filter these tasks" aria-label="Filter these tasks"></div>
+<label>Project <select name="ns"><option value="">All projects</option>${options}</select></label>
+<label>Status <select name="status"><option value="">All states</option>${statusOptions}</select></label>
+<button type="submit">Apply</button><a class="button" href="/?mode=tasks">Clear</a>
+</form>
+<div class="board-summary"><span>${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}</span><span>Adapter snapshot: ${esc(sourceAt || 'unknown')}</span></div>
+<div class="board">${cols}</div>
+</main>
+<script>
+async function toggleMarkdownTask (button) {
+  const card = button.closest('[data-note-id]')
+  const status = card.querySelector('.task-action-status')
+  const payload = {
+    noteId: card.dataset.noteId,
+    line: Number(card.dataset.line),
+    raw: card.dataset.raw,
+    done: card.dataset.done !== 'true'
+  }
+  button.disabled = true
+  status.textContent = payload.done ? 'Completing…' : 'Reopening…'
+  try {
+    const response = await fetch('/api/tasks/toggle', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error || 'Task update failed')
+    window.location.reload()
+  } catch (error) {
+    status.textContent = error.message
+    button.disabled = false
+  }
+}
+</script>
+</body></html>`
+}
+
 function send (res, status, type, body, extra = {}) {
   const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body)
   res.writeHead(status, { 'content-type': type, 'content-length': buffer.length, ...extra })
@@ -1957,9 +2083,23 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+    if (req.method === 'POST' && url.pathname === '/api/tasks/toggle') {
+      const raw = await readRequestBody(req, 32768)
+      const input = JSON.parse(raw || '{}')
+      const data = await sourcePostJson('/api/tasks/toggle', input)
+      markdownTaskCache.expires = 0
+      return send(res, 200, 'application/json; charset=utf-8', JSON.stringify(data), { 'cache-control': 'no-store' })
+    }
+
     if (url.pathname === '/statusz') {
       const data = await loadSpecs(true)
       return send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, source: SOURCE, publicOnly: PUBLIC_ONLY, specs: data.specs.length, at: data.at }))
+    }
+
+    if (url.pathname === '/api/tasks') {
+      const data = await loadMarkdownTasks()
+      const tasks = filterMarkdownTasks(data.tasks, url.searchParams)
+      return send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ tasks, next: null, at: data.at, stale: false }))
     }
 
     if (url.pathname === '/api/specs') {
@@ -1969,6 +2109,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname !== '/') return send(res, 404, 'text/plain; charset=utf-8', 'not found\n')
+    if (url.searchParams.get('mode') === 'tasks') {
+      const data = await loadMarkdownTasks()
+      return send(res, 200, 'text/html; charset=utf-8', taskPage(data.tasks, url.searchParams, data.at), { 'cache-control': 'no-store' })
+    }
     const data = await loadSpecs()
     return send(res, 200, 'text/html; charset=utf-8', page(data.specs, url.searchParams, data.at), { 'cache-control': 'no-store' })
   } catch (e) {

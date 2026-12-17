@@ -40,6 +40,7 @@ if (!HD2_TOKEN) throw new Error(`HD2_TOKEN is required (env file: ${ENV_FILE})`)
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('SPECDOC_HD2_PORT must be 1..65535')
 
 let cache = { expires: 0, at: null, notes: [] }
+let taskCache = { expires: 0, at: null, tasks: [] }
 
 function bearerHeaders () {
   return {
@@ -204,6 +205,74 @@ async function loadNotes () {
   return cache
 }
 
+
+function taskNoteSummary (metadata) {
+  const id = primaryAlias(metadata)
+  if (!id) return null
+  const tags = normalizeTags(metadata.tags)
+  if (!tags.some(tag => tag === 'spec' || tag === 'task' || tag === 'tasks')) return null
+  const project = projectForAlias(id)
+  return {
+    id,
+    title: String(metadata.title || id),
+    url: `${HD2_URL}/n/${encodeURIComponent(id)}`,
+    namespace: project.namespace,
+    projectName: project.displayName,
+    tags,
+    publiclyVisible: metadata.permissions?.publiclyVisible === true,
+    changed: metadata.updatedAt || null
+  }
+}
+
+function tasksFromContent (summary, content) {
+  const tasks = []
+  const lines = String(content || '').split(/\r?\n/)
+
+  lines.forEach((raw, index) => {
+    const match = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.+?)\s*$/.exec(raw)
+    if (!match) return
+    const done = match[2].toLowerCase() === 'x'
+    tasks.push({
+      id: `${summary.id}:${index + 1}`,
+      noteId: summary.id,
+      noteTitle: summary.title,
+      noteUrl: summary.url,
+      line: index + 1,
+      raw,
+      text: match[4],
+      done,
+      status: done ? 'done' : 'open',
+      namespace: summary.namespace,
+      projectName: summary.projectName,
+      publiclyVisible: summary.publiclyVisible,
+      changed: summary.changed
+    })
+  })
+
+  return tasks
+}
+
+async function loadTasks () {
+  if (Date.now() < taskCache.expires) return taskCache
+  const owned = await hdFetchJson('/api/v2/me/notes')
+  if (!Array.isArray(owned)) throw new Error('/api/v2/me/notes did not return an array')
+  const summaries = owned.map(taskNoteSummary).filter(Boolean)
+  const tasks = []
+
+  for (let offset = 0; offset < summaries.length; offset += 8) {
+    const batch = summaries.slice(offset, offset + 8)
+    const results = await Promise.all(batch.map(async summary => {
+      const raw = await hdFetchJson(`/api/v2/notes/${encodeURIComponent(summary.id)}`)
+      return tasksFromContent(summary, raw && raw.content)
+    }))
+    for (const result of results) tasks.push(...result)
+  }
+
+  const at = new Date().toISOString()
+  taskCache = { expires: Date.now() + CACHE_SECONDS * 1000, at, tasks }
+  return taskCache
+}
+
 function parseFrontmatter (text) {
   if (!text.startsWith('---')) return { meta: {}, body: text }
   const m = /^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)([\s\S]*)$/.exec(text)
@@ -287,6 +356,44 @@ const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`)
     const updateRoute = /^\/api\/specs\/([^/]+)\/update$/.exec(u.pathname)
+
+
+    if (req.method === 'POST' && u.pathname === '/api/tasks/toggle') {
+      const input = await readJsonBody(req)
+      const noteId = String(input.noteId || '').trim()
+      const line = Number(input.line)
+      const expectedRaw = String(input.raw || '')
+      const done = input.done === true
+
+      if (!noteId) return sendJson(res, 400, { error: 'noteId is required' })
+      if (!Number.isInteger(line) || line < 1) return sendJson(res, 400, { error: 'line must be a positive integer' })
+      if (!expectedRaw) return sendJson(res, 400, { error: 'raw task line is required' })
+
+      const raw = await hdFetchJson(`/api/v2/notes/${encodeURIComponent(noteId)}`)
+      if (!raw || typeof raw.content !== 'string' || !raw.metadata) {
+        return sendJson(res, 404, { error: 'note not found' })
+      }
+      if (!taskNoteSummary(raw.metadata)) {
+        return sendJson(res, 404, { error: 'note is not available in task mode' })
+      }
+
+      const newline = raw.content.includes('\r\n') ? '\r\n' : '\n'
+      const lines = raw.content.split(/\r?\n/)
+      const index = line - 1
+      if (index >= lines.length || lines[index] !== expectedRaw) {
+        return sendJson(res, 409, { error: 'task changed; reload Task mode' })
+      }
+
+      const match = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.+?)\s*$/.exec(lines[index])
+      if (!match) return sendJson(res, 409, { error: 'task line is no longer a Markdown checkbox' })
+
+      lines[index] = `${match[1]}${done ? 'x' : ' '}${match[3]}${match[4]}`
+      await hdWriteMarkdown(`/api/v2/notes/${encodeURIComponent(noteId)}`, lines.join(newline))
+      cache.expires = 0
+      taskCache.expires = 0
+
+      return sendJson(res, 200, { ok: true, noteId, line, done })
+    }
 
     if (req.method === 'POST' && updateRoute) {
       const id = decodeURIComponent(updateRoute[1])
@@ -417,6 +524,17 @@ const server = http.createServer(async (req, res) => {
       const spec = await loadOne(id)
       if (!spec) return sendJson(res, 404, { error: 'spec not found' })
       return sendJson(res, 200, spec)
+    }
+
+    if (u.pathname === '/api/tasks') {
+      const c = await loadTasks()
+      const ns = u.searchParams.get('ns')
+      const status = u.searchParams.get('status')
+      let tasks = c.tasks
+      if (ns) tasks = tasks.filter(task => task.namespace === ns)
+      if (status) tasks = tasks.filter(task => task.status === status)
+      if (u.searchParams.get('public') === 'true') tasks = tasks.filter(task => task.publiclyVisible === true)
+      return sendJson(res, 200, { tasks, next: null, at: c.at, stale: false })
     }
 
     if (u.pathname === '/api/specs') {
