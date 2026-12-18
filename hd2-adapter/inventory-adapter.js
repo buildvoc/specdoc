@@ -11,8 +11,10 @@ function parse(content, summary) {
   if (!id || !/^HP-\d+$/i.test(id)) return null
   const value = (key,label) => field(key) || table.get(label) || ''
   const number = s => /^\d+(?:\.\d+)?$/.test(s) && Number.isFinite(Number(s)) ? Number(s) : null
+  const label = /^\s*-\s*\*\*Raw label text:\*\*\s*([^\r\n]*)/m.exec(managed)?.[1] || ''
+  const manufacturerModel = value('manufacturer_model','manufacturer model') || value('model_number','model number') || (value('manufacturer','manufacturer').toLowerCase()==='samsung' && value('category','category').toLowerCase()==='memory' ? /\bM[0-9]{3}[A-Z0-9]{5,12}-[A-Z0-9]{3,5}\b/i.exec(label)?.[0] || '' : '')
   const qty = number(value('quantity','quantity'))
-  return {...summary, inventoryId:id.toUpperCase(), product: /^#\s+(.+)$/m.exec(managed)?.[1] || summary.title, category:value('category','category'), condition:value('condition','condition'), location:value('storage_location','storage location'), partNumber:table.get('part number') || '', quantity:Number.isInteger(qty)?qty:null, unitCost:number(value('unit_cost','unit cost')), currency:field('currency') || 'GBP'}
+  return {...summary, inventoryId:id.toUpperCase(), manufacturerModel, product: /^#\s+(.+)$/m.exec(managed)?.[1] || summary.title, category:value('category','category'), condition:value('condition','condition'), location:value('storage_location','storage location'), partNumber:value('part_number','part number'), brand:value('brand','brand'), manufacturer:value('manufacturer','manufacturer'), description:value('description','description'), spareNumber:value('spare_number','spare number'), assemblyNumber:value('assembly_number','assembly number'), formFactor:value('form_factor','form factor'), interface:value('interface','interface'),  quantity:Number.isInteger(qty)?qty:null, unitCost:number(value('unit_cost','unit cost')), currency:field('currency') || 'GBP'}
 }
 async function load({hdFetchJson,primaryAlias,normalizeTags,HD2_URL}) {
   const owned = await hdFetchJson('/api/v2/me/notes')

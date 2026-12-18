@@ -1635,6 +1635,22 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res,405,'text/plain','Method not allowed',headers)
     }
+    if (url.pathname === '/' && url.searchParams.get('mode') === 'price') {
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
+      return send(res,200,'text/html; charset=utf-8',require('./inventory-price-page').page(),{'cache-control':'no-store'})
+    }
+    if (url.pathname === '/api/inventory/hermes-control') {
+      const headers={'cache-control':'no-store'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
+      if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
+      try {const input=JSON.parse(await readRequestBody(req,8192));return send(res,200,'application/json',JSON.stringify(await require('./inventory-hermes-control').control(input.action,HERMES_HOST)),headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
+    if (url.pathname === '/api/inventory/price') {
+      const headers={'cache-control':'no-store'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
+      if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
+      try {const input=JSON.parse(await readRequestBody(req,8192));return send(res,200,'application/json',JSON.stringify(await require('./inventory-pricing').research(input,HERMES_HOST)),headers)}catch(e){const status=e.statusCode===400||e instanceof SyntaxError?400:502;console.error('[inventory-price]',e.message);return send(res,status,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
     if (url.pathname === '/api/inventory/cost') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
