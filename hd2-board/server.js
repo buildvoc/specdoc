@@ -1645,6 +1645,13 @@ const server = http.createServer(async (req, res) => {
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
       try {const input=JSON.parse(await readRequestBody(req,8192));return send(res,200,'application/json',JSON.stringify(await require('./inventory-hermes-control').control(input.action,HERMES_HOST)),headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
     }
+    if ((url.pathname==='/'&&url.searchParams.get('mode')==='discover-build')||url.pathname.startsWith('/api/build-discovery/')) {
+      const headers={'cache-control':'no-store','referrer-policy':'no-referrer'};
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"',...headers});
+      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('fs').readFileSync(require('path').join(__dirname,'discovery.html'),'utf8'),headers);
+      if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers);
+      try {const input=JSON.parse(await readRequestBody(req,8192));const d=require('./discovery');const action=url.pathname.split('/').pop();const secure=!!req.socket.encrypted||(['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host));let result;if(action==='start')result=d.start(input,secure,()=>sourceJson('/api/builds',120000),HERMES_HOST);else if(action==='status')result=d.status(input.id);else if(action==='cancel')result=d.cancel(input.id);else if(action==='missing'||action==='create-missing')result=await d.missing({...input,action:action==='create-missing'?'create':'plan'},()=>sourceJson('/api/builds',120000),HERMES_HOST);else throw Error('Unknown action');return send(res,200,'application/json',JSON.stringify(result),headers)}catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
     if (url.pathname === '/api/inventory/price') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
