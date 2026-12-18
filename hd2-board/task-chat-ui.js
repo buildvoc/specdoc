@@ -55,7 +55,13 @@
     const page = new DOMParser().parseFromString(await r.text(), 'text/html')
     for (const selector of ['.board-summary', '.board']) { const next = page.querySelector(selector), current = document.querySelector(selector); if (next && current) current.replaceWith(next) }
   }
-  note.addEventListener('change', () => { history = []; messages.replaceChildren(); terminal.textContent = 'Ready for a task chat request.'; controls() })
+  note.addEventListener('change', () => {
+    const url = new URL(window.location.href)
+    if (note.value) url.searchParams.set('list', note.value)
+    else url.searchParams.delete('list')
+    url.searchParams.delete('ns')
+    window.location.assign(url.href)
+  })
   input.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
     e.preventDefault()
@@ -79,5 +85,9 @@
     finally { planId = null; proposal.hidden = true; busy = false; controls() }
   }
   apply.addEventListener('click', () => finish(true)); discard.addEventListener('click', () => finish(false))
-  api('notes').then(data => { note.replaceChildren(); if (!data.notes.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'No public task-tagged notes found'; note.appendChild(o) } else { for (const n of data.notes) { const o = document.createElement('option'); o.value = n.id; o.textContent = n.title; note.appendChild(o) }; if (data.notes.length > 1) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Choose a task list'; note.prepend(o); note.value = '' } }; note.disabled = !data.notes.length; send.disabled = !note.value; status.textContent = 'No changes are written until you confirm.' }).catch(err => {status.textContent = err.message})
+  api('notes').then(data => { note.replaceChildren(); if (!data.notes.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'No public task-tagged notes found'; note.appendChild(o) } else { for (const n of data.notes) { const o = document.createElement('option'); o.value = n.id; o.textContent = n.title; note.appendChild(o) }; if (data.notes.length > 1) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Choose a task list'; note.prepend(o); note.value = '' } }; const selected = new URL(window.location.href).searchParams.get('list') || '';
+    if (selected && data.notes.some(n => n.id === selected)) note.value = selected;
+    else if (selected) { const url = new URL(window.location.href); url.searchParams.delete('list'); window.location.replace(url.href); return }
+    else if (data.notes.length === 1) { const url = new URL(window.location.href); url.searchParams.set('list', data.notes[0].id); window.location.replace(url.href); return }
+    note.disabled = !data.notes.length; send.disabled = !note.value; status.textContent = 'No changes are written until you confirm.' }).catch(err => {status.textContent = err.message})
 })()

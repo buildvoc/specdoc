@@ -489,7 +489,9 @@ function filterMarkdownTasks (tasks, params) {
   const q = String(params.get('q') || '').trim().toLowerCase()
   const status = String(params.get('status') || '').trim()
   const ns = String(params.get('ns') || '').trim()
+  const list = String(params.get('list') || '')
   return tasks.filter(task => {
+    if (list && task.noteId !== list) return false
     if (status && task.status !== status) return false
     if (ns && task.namespace !== ns) return false
     if (!q) return true
@@ -883,7 +885,7 @@ function page (specs, params, sourceAt) {
 .llm-task-approved{border-color:var(--success)}
 </style>
 </head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a><a href="/?mode=inventory">Inventory</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <form class="refresh-form" onsubmit="refreshSpecs(event,this)">
   <label for="refresh-path">Code path</label>
   <input id="refresh-path" name="path" type="text" value="${esc(refreshPath)}" spellcheck="false">
@@ -1515,13 +1517,14 @@ function taskPage (tasks, params, sourceAt) {
 .task-actions{display:flex;gap:8px;align-items:center;margin-top:10px}.task-action-status{font-size:12px;color:var(--muted)}
 ${TASK_CHAT_CSS}
 </style></head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a><a href="/?mode=inventory">Inventory</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <main><div class="page-heading"><div><h1>Tasks</h1><p class="context">Markdown checkboxes stored in HedgeDoc notes</p></div></div>
 ${TASK_CHAT_HTML}
 <form class="toolbar" method="get" action="/">
 <input type="hidden" name="mode" value="tasks">
+<input type="hidden" name="list" value="${esc(params.get('list') || '')}">
 <div class="search"><input type="search" name="q" value="${esc(q)}" placeholder="Filter these tasks" aria-label="Filter these tasks"></div>
-<label>Project <select name="ns"><option value="">All projects</option>${options}</select></label>
+<label>Namespace <select name="ns"><option value="">All namespaces</option>${options}</select></label>
 <label>Status <select name="status"><option value="">All states</option>${statusOptions}</select></label>
 <button type="submit">Apply</button><a class="button" href="/?mode=tasks">Clear</a>
 </form>
@@ -1619,6 +1622,32 @@ const TASK_CHAT_JS = fs.readFileSync(path.join(__dirname, 'task-chat-ui.js'), 'u
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`)
+    if ((url.pathname==='/'&&url.searchParams.get('mode')==='builds')||url.pathname==='/api/builds/create'||url.pathname==='/api/builds/edit') {
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
+      const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
+      if(req.method==='GET'&&url.pathname==='/'&&url.searchParams.has('edit'))return send(res,200,'text/html; charset=utf-8',require('./builds-board').editPage(await sourceJson('/api/builds?edit='+encodeURIComponent(url.searchParams.get('edit')),120000)),headers)
+      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('./builds-board').page(await sourceJson('/api/builds',Math.max(FETCH_TIMEOUT_MS,60000)),url.searchParams.getAll('part')),headers)
+      if(req.method==='POST'&&['/api/builds/create','/api/builds/edit'].includes(url.pathname)){
+        if(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(res,403,'application/json',JSON.stringify({error:'Origin mismatch'}),headers)
+        if(!String(req.headers['content-type']).startsWith('application/json'))return send(res,415,'application/json',JSON.stringify({error:'JSON required'}),headers)
+        const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(120000)})
+        return send(res,r.status,'application/json',await r.text(),headers)
+      }
+      return send(res,405,'text/plain','Method not allowed',headers)
+    }
+    if (url.pathname === '/api/inventory/cost') {
+      const headers={'cache-control':'no-store'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
+      if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
+      try {const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(60000)});return send(res,r.status,'application/json',await r.text(),headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
+    if (url.pathname === '/' && url.searchParams.get('mode') === 'inventory') {
+      const inventory = require('./inventory-board')
+      if (req.method !== 'GET') return send(res, 405, 'text/plain', 'Method not allowed')
+      if (!inventory.authorized(req)) return send(res, 401, 'text/plain', 'Inventory login required', {'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
+      const data = await sourceJson('/api/inventory', Math.max(FETCH_TIMEOUT_MS, 60000))
+      return send(res, 200, 'text/html; charset=utf-8', inventory.page(data,url.searchParams), {'cache-control':'no-store','referrer-policy':'no-referrer'})
+    }
     if (await specdocTaskChatHandler(req, res, url)) return
 
     if (req.method === 'GET' && url.pathname === '/refresh-status') {
