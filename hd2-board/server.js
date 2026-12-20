@@ -291,6 +291,7 @@ async function sourceJson (pathname, timeoutMs = FETCH_TIMEOUT_MS) {
     signal: AbortSignal.timeout(timeoutMs)
   })
   const text = await res.text()
+  if (res.status === 429) throw require('./discovery-wait').adapterRateLimit(res,text)
   if (!res.ok) throw new Error(`adapter ${pathname}: HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
   return text ? JSON.parse(text) : null
 }
@@ -1631,7 +1632,7 @@ const server = http.createServer(async (req, res) => {
         if(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(res,403,'application/json',JSON.stringify({error:'Origin mismatch'}),headers)
         if(!String(req.headers['content-type']).startsWith('application/json'))return send(res,415,'application/json',JSON.stringify({error:'JSON required'}),headers)
         const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(120000)})
-        return send(res,r.status,'application/json',await r.text(),headers)
+        return send(res,r.status,'application/json',await r.text(),r.status===429?{...headers,'retry-after':r.headers.get('retry-after')||'300'}:headers)
       }
       return send(res,405,'text/plain','Method not allowed',headers)
     }
@@ -1650,19 +1651,46 @@ const server = http.createServer(async (req, res) => {
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"',...headers});
       if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('fs').readFileSync(require('path').join(__dirname,'discovery.html'),'utf8'),headers);
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers);
-      try {const input=JSON.parse(await readRequestBody(req,8192));const d=require('./discovery');const action=url.pathname.split('/').pop();const secure=!!req.socket.encrypted||(['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host));let result;if(action==='start')result=d.start(input,secure,()=>sourceJson('/api/builds',120000),HERMES_HOST);else if(action==='status')result=d.status(input.id);else if(action==='cancel')result=d.cancel(input.id);else if(action==='missing'||action==='create-missing')result=await d.missing({...input,action:action==='create-missing'?'create':'plan'},()=>sourceJson('/api/builds',120000),HERMES_HOST);else throw Error('Unknown action');return send(res,200,'application/json',JSON.stringify(result),headers)}catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {const input=JSON.parse(await readRequestBody(req,8192));const d=require('./discovery');const action=url.pathname.split('/').pop();const secure=!!req.socket.encrypted||(['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host));let result;if(action==='start')result=d.start(input,secure,fresh=>sourceJson('/api/builds?discovery=1'+(fresh?'&verify=1':''),120000),HERMES_HOST);else if(action==='status')result=d.status(input.id);else if(action==='cancel')result=d.cancel(input.id);else if(action==='missing'||action==='create-missing')result=await d.missing({...input,action:action==='create-missing'?'create':'plan'},fresh=>sourceJson('/api/builds?discovery=1'+(fresh?'&verify=1':''),120000),HERMES_HOST);else throw Error('Unknown action');return send(res,200,'application/json',JSON.stringify(result),headers)}catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
+    if (url.pathname === '/api/builds/pricing') {
+      const headers = {'cache-control':'no-store','referrer-policy':'no-referrer'}
+      const reply = (status,body) => send(res,status,'application/json',JSON.stringify(body),headers)
+      if (!require('./inventory-board').authorized(req)) return reply(401,{error:'Login required'})
+      if (req.method !== 'POST') return reply(405,{error:'POST required'})
+      if (![`http://${req.headers.host}`,`https://${req.headers.host}`].includes(req.headers.origin))
+        return reply(403,{error:'Invalid origin'})
+      if (String(req.headers['content-type']).split(';')[0].trim().toLowerCase() !== 'application/json')
+        return reply(415,{error:'JSON required'})
+      try {
+        const input = JSON.parse(await readRequestBody(req,32768))
+        return reply(200,require('./build-pricing').action(input,sourceJson,HERMES_HOST))
+      } catch (e) {
+        if ([400,404,409].includes(e.statusCode)) return reply(e.statusCode,{error:e.message})
+        return reply(400,{error:'Invalid pricing request'})
+      }
     }
     if (url.pathname === '/api/inventory/price') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
-      try {const input=JSON.parse(await readRequestBody(req,8192));return send(res,200,'application/json',JSON.stringify(await require('./inventory-pricing').research(input,HERMES_HOST)),headers)}catch(e){const status=e.statusCode===400||e instanceof SyntaxError?400:502;console.error('[inventory-price]',e.message);return send(res,status,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {
+        const input=JSON.parse(await readRequestBody(req,8192))
+        const {research}=require('./inventory-pricing')
+        if(input?.action){
+          try{
+            const result=require('./price-jobs').action(input,HERMES_HOST,research)
+            return send(res,input.action==='start'?202:200,'application/json',JSON.stringify(result),headers)
+          }catch(e){return send(res,e.statusCode||400,'application/json',JSON.stringify({error:e.message}),headers)}
+        }
+        return send(res,200,'application/json',JSON.stringify(await research(input,HERMES_HOST)),headers)
+      }catch(e){const status=e.statusCode===400||e instanceof SyntaxError?400:502;console.error('[inventory-price]',e.message);return send(res,status,'application/json',JSON.stringify({error:e.message}),headers)}
     }
     if (url.pathname === '/api/inventory/cost') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
-      try {const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(60000)});return send(res,r.status,'application/json',await r.text(),headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(60000)});return send(res,r.status,'application/json',await r.text(),r.status===429?{...headers,'retry-after':r.headers.get('retry-after')||'300'}:headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
     }
     if (url.pathname === '/' && url.searchParams.get('mode') === 'inventory') {
       const inventory = require('./inventory-board')
@@ -2180,6 +2208,7 @@ const server = http.createServer(async (req, res) => {
     const data = await loadSpecs()
     return send(res, 200, 'text/html; charset=utf-8', page(data.specs, url.searchParams, data.at), { 'cache-control': 'no-store' })
   } catch (e) {
+    if (e.statusCode === 429) return send(res,429,'text/plain; charset=utf-8',e.message,{'retry-after':String(e.retryAfterSeconds),'cache-control':'no-store'})
     console.error(e)
     return send(res, 502, 'text/plain; charset=utf-8', `board source error: ${e.message}\n`)
   }

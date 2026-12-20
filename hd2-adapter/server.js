@@ -49,18 +49,22 @@ function bearerHeaders () {
   }
 }
 
+const { createTraffic, createInventoryViews, sendRateLimit } = require('./hedgedoc-traffic')
+const hdTraffic = createTraffic()
+const inventoryViews = createInventoryViews()
+
 async function hdFetchJson (pathname) {
-  const res = await fetch(`${HD2_URL}${pathname}`, {
+  const {response: res, text} = await hdTraffic.request(() => fetch(`${HD2_URL}${pathname}`, {
     headers: bearerHeaders(),
     signal: AbortSignal.timeout(10000)
-  })
-  const text = await res.text()
+  }))
   if (!res.ok) throw new Error(`${pathname}: HedgeDoc HTTP ${res.status}${text ? `: ${text.slice(0, 240)}` : ''}`)
   return text ? JSON.parse(text) : null
 }
 
 async function hdWriteMarkdown (pathname, content) {
-  const res = await fetch(`${HD2_URL}${pathname}`, {
+  inventoryViews.invalidate()
+  const {response: res, text} = await hdTraffic.request(() => fetch(`${HD2_URL}${pathname}`, {
     method: 'PUT',
     headers: {
       ...bearerHeaders(),
@@ -68,8 +72,7 @@ async function hdWriteMarkdown (pathname, content) {
     },
     body: content,
     signal: AbortSignal.timeout(10000)
-  })
-  const text = await res.text()
+  }))
   if (!res.ok) throw new Error(`${pathname}: HedgeDoc HTTP ${res.status}${text ? `: ${text.slice(0, 240)}` : ''}`)
 }
 
@@ -370,25 +373,32 @@ const server = http.createServer(async (req, res) => {
       if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return sendJson(res,403,{error:'Forbidden'})
       const builds=require('./builds-adapter')
       const ctx={hdFetchJson,primaryAlias,normalizeTags,HD2_URL,write:async(method,pathname,body,type)=>{
-        const r=await fetch(HD2_URL+pathname,{method,headers:{...bearerHeaders(),'content-type':type},body,signal:AbortSignal.timeout(15000)})
+        const {response:r}=await hdTraffic.request(()=>fetch(HD2_URL+pathname,{method,headers:{...bearerHeaders(),'content-type':type},body,signal:AbortSignal.timeout(15000)}),method==='POST'?4:1)
         if(!r.ok)throw Error('HedgeDoc write HTTP '+r.status)
       }}
       try {
-        if(req.method==='GET'&&u.pathname==='/api/builds'&&u.searchParams.has('edit'))return sendJson(res,200,await builds.detail(ctx,u.searchParams.get('edit')),{'cache-control':'no-store'})
+        if(req.method==='GET'&&u.pathname==='/api/builds'&&u.searchParams.has('edit'))return sendJson(res,200,await inventoryViews.view('edit:'+u.searchParams.get('edit'), readItem=>builds.detail({...ctx,readItem},u.searchParams.get('edit'))),{'cache-control':'no-store'})
         if(req.method==='POST'&&u.pathname==='/api/builds/edit'){const result=await builds.edit(ctx,await readJsonBody(req),req.headers.cookie);taskCache.expires=0;return sendJson(res,200,result,{'cache-control':'no-store'})}
-        if(req.method==='GET'&&u.pathname==='/api/builds')return sendJson(res,200,await builds.load(ctx),{'cache-control':'no-store'})
+        if(req.method==='GET'&&u.pathname==='/api/builds'){
+          const skipSpecs = u.searchParams.get('discovery') === '1'
+          if (skipSpecs && u.searchParams.get('verify') === '1') inventoryViews.invalidate()
+          const data = await inventoryViews.view(skipSpecs ? 'discovery' : 'builds',
+            readItem => builds.load({...ctx, readItem, skipSpecs, discoveryIdentity:skipSpecs}))
+          return sendJson(res,200,data,{'cache-control':'no-store'})
+        }
         if(req.method==='POST'&&u.pathname==='/api/builds/create'){const result=await builds.create(ctx,await readJsonBody(req));taskCache.expires=0;return sendJson(res,201,result,{'cache-control':'no-store'})}
         return sendJson(res,405,{error:'Method not allowed'})
-      }catch(e){return sendJson(res,400,{error:e.message},{'cache-control':'no-store'})}
+      }catch(e){if(e.statusCode===429)return sendRateLimit(res,sendJson,e);return sendJson(res,400,{error:e.message},{'cache-control':'no-store'})}
     }
     if (u.pathname === '/api/inventory/cost') {
       if (req.method !== 'POST' || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return sendJson(res,403,{error:'Forbidden'})
       try { return sendJson(res,200,await require('./inventory-adapter').updateCost({hdFetchJson,primaryAlias,normalizeTags,HD2_URL},await readJsonBody(req),req.headers.cookie),{'cache-control':'no-store'}) }
-      catch(e){return sendJson(res,400,{error:e.message},{'cache-control':'no-store'})}
+      catch(e){if(e.statusCode===429)return sendRateLimit(res,sendJson,e);return sendJson(res,400,{error:e.message},{'cache-control':'no-store'})}
+      finally { inventoryViews.invalidate() }
     }
     if (u.pathname === '/api/inventory') {
       if (req.method !== 'GET' || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return sendJson(res, 403, {error:'Forbidden'})
-      const data = await require('./inventory-adapter').load({hdFetchJson,primaryAlias,normalizeTags,HD2_URL})
+      const data = await inventoryViews.view('inventory',readItem=>require('./inventory-adapter').load({includeRequired:true,hdFetchJson,primaryAlias,normalizeTags,HD2_URL,readItem}))
       return sendJson(res, 200, data, {'cache-control':'no-store'})
     }
     if (await specdocTaskChatHandler(req, res, u)) return
@@ -596,6 +606,7 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'not found' })
   } catch (e) {
+    if (e.statusCode === 429) return sendRateLimit(res,sendJson,e)
     console.error(e)
     return sendJson(res, 502, { error: e.message })
   }
