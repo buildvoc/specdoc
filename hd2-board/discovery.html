@@ -1,8 +1,288 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Discover Build</title><style>body{font:15px system-ui;background:#f4f6fa;color:#17263a;max-width:1050px;margin:24px auto;padding:0 16px}section{background:white;border:1px solid #dce3ed;border-radius:14px;padding:20px;margin:16px 0}label{display:block;margin:10px 0}input,button{font:inherit;padding:9px;border:1px solid #b8c5d5;border-radius:7px}button{background:#245bc0;color:white;cursor:pointer}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#245bc0}</style><a href="/?mode=builds">← Builds</a><h1>Discover Build</h1><section><form id="scan"><label>Target IP <input name="ip" required placeholder="192.168.1.185"></label><label>Connection <select name="connection"><option value="tunnel">Reverse SSH tunnel (2222)</option><option value="direct">Direct SSH (22)</option></select></label><label>SSH username <input name="user" value="hp" required></label><label>Optional sudo password <input name="password" type="password" autocomplete="off"></label><small id="security"></small><p><button>Scan computer</button> <button type="button" id="stop">Stop scan</button></p></form><p id="status" role="status"></p></section><section id="review" hidden><h2>Review inventory matches</h2><section><h3>Missing inventory</h3><button type="button" id="findMissing">Find missing components</button><p id="missingStatus" role="status"></p><div id="missingRows"></div><button type="button" id="createMissing" hidden>Create selected inventory with Hermes</button><pre id="missingReport"></pre></section><p>Suggestions only. Check quantities and select missing parts manually.</p><form id="create"><label>Build name <input name="name" required maxlength="120"></label><label>OS <input name="os" required maxlength="120"></label><label>Labour rate GBP/hour <input name="rate" type="number" min="0" step="0.01" required></label><label>Overhead % <input name="profit" type="number" min="0" max="1000" step="0.01" required></label><table><thead><tr><th>Select</th><th>Category / part</th><th>Available</th><th>Qty</th><th>Match evidence</th></tr></thead><tbody id="rows"></tbody></table><p><button>Create private build</button></p></form><p id="result"></p><details><summary>Detected hardware</summary><pre id="hardware"></pre></details></section><script>
-const $=s=>document.querySelector(s),f=$('#scan');let id,timer;const secure=location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname);f.elements.password.disabled=false;$('#security').textContent=secure?'Password used only for sudo on the target.':'LAN HTTP: password is transmitted unencrypted. Use only on a trusted network.';async function api(action,data){const r=await fetch('/api/build-discovery/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}f.onsubmit=async e=>{e.preventDefault();f.querySelector('button').disabled=true;$('#review').hidden=true;try{const data=Object.fromEntries(new FormData(f));f.elements.password.value='';id=(await api('start',data)).id;delete data.password;poll()}catch(e){$('#status').textContent=e.message;f.querySelector('button').disabled=false}};async function poll(){try{const j=await api('status',{id});$('#status').textContent=j.stage+' · '+j.state+' '+(j.warning||'');if(j.state==='running'){timer=setTimeout(poll,1500);return}if(j.state==='done')review(j)}catch(e){$('#status').textContent=e.message}f.querySelector('button').disabled=false}$('#stop').onclick=async()=>{if(id)try{await api('cancel',{id});clearTimeout(timer);$('#status').textContent='Cancelled';f.querySelector('button').disabled=false}catch(e){$('#status').textContent=e.message}};function review(j){$('#findMissing').disabled=false;$('#createMissing').hidden=true;$('#createMissing').disabled=false;$('#missingRows').replaceChildren();$('#missingStatus').textContent='';$('#missingReport').textContent='';$('#review').hidden=false;$('#hardware').textContent=j.hardware;const form=$('#create');form.elements.name.value=j.hardware.split('\n')[0];form.elements.os.value=(j.hardware.match(/^PRETTY_NAME="?([^"\n]+)/m)||[])[1]||'';$('#rows').replaceChildren();for(const x of j.items){const m=j.matches.find(m=>m.id===x.id),tr=document.createElement('tr');const box=document.createElement('input');box.type='checkbox';box.value=x.id;box.disabled=!(x.available>0);box.checked=!!m&&!box.disabled&&m.qty<=x.available;const qty=document.createElement('input');qty.type='number';qty.min=1;qty.max=Math.max(1,x.available||0);qty.value=box.checked?m.qty:1;for(const v of [box,(x.category||'Other')+' · '+x.id+' '+x.product,x.available??'Unknown',qty,m?.reason||'']){const td=document.createElement('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}$('#rows').append(tr)}}$('#create').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');b.disabled=true;try{const d=Object.fromEntries(new FormData(f));d.parts=[...$('#rows').querySelectorAll('input[type=checkbox]:checked')].map(x=>({id:x.value,qty:Number(x.closest('tr').querySelector('input[type=number]').value)}));d.specs=[];const r=await fetch('/api/builds/create',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error);location.href='/?mode=builds&edit='+encodeURIComponent(j.id)}catch(e){$('#result').textContent=e.message;b.disabled=false}};
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Discover Build</title><style>body{font:15px system-ui;background:#f4f6fa;color:#17263a;max-width:1050px;margin:24px auto;padding:0 16px}section{background:white;border:1px solid #dce3ed;border-radius:14px;padding:20px;margin:16px 0}label{display:block;margin:10px 0}input,button{font:inherit;padding:9px;border:1px solid #b8c5d5;border-radius:7px}button{background:#245bc0;color:white;cursor:pointer}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#245bc0}#inventoryCheck{margin:10px 0 18px}
+#inventoryCheck .checkItem{display:grid;grid-template-columns:125px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid #e5e9f2}
+#inventoryCheck .decision{display:inline-block;padding:4px 9px;width:fit-content;border-radius:6px;font-size:13px;font-weight:600;color:#1a508b;background:#eaf2ff}
+#inventoryCheck .existing{color:#106344;background:#e2f5ec}
+#inventoryCheck .review{color:#8a4d05;background:#fff2d6}
+#inventoryCheck .detail{display:block;color:#435573;margin-top:4px;overflow-wrap:anywhere}
+#inventoryCheck .partName{overflow-wrap:anywhere}
+#inventoryCheck .count{font-size:14px;font-weight:600}
+#missingRows label{padding:8px;background:#f6f8fc;border-radius:8px;overflow-wrap:anywhere}
+button:disabled{opacity:.6;cursor:default}
+@media(max-width:570px){#inventoryCheck .checkItem{grid-template-columns:1fr;gap:6px}#create{overflow:auto}}
 
-let missingJob,missingScan;const ms=$('#missingStatus'),find=$('#findMissing'),make=$('#createMissing');
-find.onclick=async()=>{find.disabled=true;make.hidden=true;$('#missingRows').replaceChildren();$('#missingReport').textContent='';missingScan=id;try{missingJob=(await api('missing',{id})).id;await waitMissing(false)}catch(e){ms.textContent=e.message;find.disabled=false}};
-async function waitMissing(creating){const j=await api('status',{id:missingJob});ms.textContent=j.stage+' · '+j.state+' '+(j.warning||'');if(j.state==='running'){await new Promise(r=>setTimeout(r,1500));return waitMissing(creating)}if(j.state!=='done')throw Error(j.warning||j.state);if(!creating){for(const [i,p] of j.proposals.entries()){const l=document.createElement('label'),b=document.createElement('input');b.type='checkbox';b.value=i;l.append(b,document.createTextNode(' '+p.category+' · '+p.product+' '+p.model+' × '+p.qty+' — '+p.evidence));$('#missingRows').append(l)}make.hidden=!j.proposals.length;find.disabled=false;if(!j.proposals.length)ms.textContent='No missing components proposed.'}else{$('#missingReport').textContent=j.report||'';for(const x of j.newItems){const tr=document.createElement('tr'),b=document.createElement('input'),q=document.createElement('input');b.type='checkbox';b.value=x.inventoryId;b.disabled=!(x.available>0);q.type='number';q.min=1;q.max=Math.max(1,x.available||0);q.value=1;for(const v of [b,x.category+' · '+x.inventoryId+' '+x.product,x.available??'Unknown',q,'New inventory — verify and select']){const td=document.createElement('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}$('#rows').prepend(tr)}ms.textContent=j.newItems.length+' new inventory records found. Verify and select them below.';make.hidden=true;find.disabled=true;}}
-make.onclick=async()=>{const selected=[...$('#missingRows').querySelectorAll('input:checked')].map(b=>Number(b.value));if(!selected.length||!confirm('Create the selected private inventory records using Hermes?'))return;if(id!==missingScan){ms.textContent='Scan changed; find missing components again.';return}make.disabled=true;find.disabled=true;f.querySelector('button').disabled=true;try{missingJob=(await api('create-missing',{id,selected})).id;await waitMissing(true)}catch(e){ms.textContent=e.message+' — inspect Inventory before retrying.'}finally{f.querySelector('button').disabled=false;make.hidden=true}};
+#machineSetup{margin-top:18px;border:1px solid #c9d9ee;background:#f7faff;border-radius:10px;color:#17263a;line-height:1.5}
+#machineSetup summary{cursor:pointer;padding:13px 16px;font-weight:650;color:#174b94}
+#machineSetup[open] summary{border-bottom:1px solid #d9e3ef}
+#machineSetup article{padding:0 16px 14px}
+#machineSetup h3{margin:18px 0 4px;font-size:16px}
+#machineSetup p{margin:6px 0 10px}
+#machineSetup .cmd{display:flex;align-items:center;gap:10px;padding:10px;background:white;border:1px solid #d9e3ef;border-radius:8px;margin:8px 0}
+#machineSetup code{font:14px/1.55 monospace;overflow-wrap:anywhere;user-select:all;min-width:0;flex:1}
+#machineSetup button{font-size:14px;padding:6px 12px}
+#machineSetup button:disabled{opacity:.5;cursor:default}
+#machineSetup .notice{border-left:3px solid #b77512;padding:8px 12px;background:#fff8e9;color:#704808}
+#machineSetup [role=status]{font-weight:600;color:#174b94}
+@media(max-width:520px){#machineSetup .cmd{align-items:flex-start;flex-direction:column}}
+</style><a href="/?mode=builds">← Builds</a><h1>Discover Build</h1><section><form id="scan"><label>Target IP <input name="ip" required placeholder="192.168.1.185"></label><label>Connection <select name="connection"><option value="tunnel">Reverse SSH tunnel (2222)</option><option value="direct">Direct SSH (22)</option></select></label><label>SSH username <input name="user" value="hp" required></label><label>Optional sudo password <input name="password" type="password" autocomplete="off"></label><small id="security"></small><label><input type="checkbox" name="storageTest" value="yes"> Measure sequential read/write speed (MB/s) and NVMe random reads (4 KiB QD1 IOPS)</label>
+<small>Optional. Tests mounted NVMe drives and the drive backing /var/tmp in sequence. Each test needs a writable directory and 2 GiB free for a 256 MiB temporary file. The file is removed after the test. Link speed alone does not measure throughput.</small>
+<p><button>Scan computer</button> <button type="button" id="stop">Stop scan</button></p></form><p id="status" role="status"></p>
+<details id="machineSetup">
+<summary>Set up a new computer for discovery</summary>
+<article>
+<p>Use these steps once per Ubuntu computer on the LAN. Enter its IP and SSH username in the scan form above. The commands below update as you type.</p>
+<p id="setupTarget"></p>
+<p id="setupMode" class="notice">For a direct LAN scan, choose <strong>Direct SSH (22)</strong> above. <button type="button" id="setupDirect">Use Direct SSH</button></p>
+<h3>1. On the new computer · Install the discovery tools</h3>
+<p>Run each command in a terminal on the target computer.</p>
+<div class="cmd"><code>sudo apt update &amp;&amp; sudo apt install -y openssh-server smartmontools lshw dmidecode pciutils util-linux iproute2 python3</code><button type="button">Copy</button></div>
+<div class="cmd"><code>sudo systemctl enable --now ssh</code><button type="button">Copy</button></div>
+<h3>2. On the new computer · Check its SSH fingerprint</h3>
+<div class="cmd"><code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code><button type="button">Copy</button></div>
+<p>Keep the SHA256 fingerprint visible for the next step.</p>
+<h3>3. On 192.168.1.142 · Authorise the SpecDoc key</h3>
+<p>Log in to the board as <strong>hp</strong>. Run this command without sudo. Only accept the host key if the fingerprint matches step 2. If prompted, enter the target user's password in the terminal.</p>
+<div class="cmd"><code id="setupKey"></code><button type="button" disabled>Copy</button></div>
+<p class="notice">If the fingerprints differ or SSH reports a changed host key, stop and verify the computer and IP. Keep strict host checking enabled.</p>
+<h3>4. On 192.168.1.142 · Test passwordless SSH</h3>
+<div class="cmd"><code id="setupTest"></code><button type="button" disabled>Copy</button></div>
+<p>Expect the target hostname without a password prompt. If you see “Permission denied”, check the target username and whether the public key was installed for that account.</p>
+<h3>5. Back in SpecDoc · Scan and review</h3>
+<p>Select <strong>Direct SSH (22)</strong>. Leave the sudo password blank on plain HTTP. For full DMI and SMART readings, use an encrypted connection for the sudo password or configure authorised passwordless access to the required commands on the target.</p>
+<p>For actual read and write speeds in MB/s, tick <strong>Measure sequential read/write speed</strong> before scanning. It tests the drive hosting /var/tmp using a temporary 256 MiB file and needs 2 GiB free. Look for <strong>Sequential storage test</strong> in the hardware preview.</p>
+<p>Click <strong>Scan computer</strong>. Verify the serial number and inventory selections before creating or updating a private HedgeDoc build.</p>
+<p id="setupFeedback" role="status" aria-live="polite"></p>
+</article>
+</details>
+</section><section id="review" hidden><section><h2>Detected hardware</h2>
+<p id="machineLabel"></p>
+<p id="snapshotNotice" role="status"></p><details open><summary>Hardware to save in HedgeDoc</summary><pre id="capturePreview" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto"></pre></details>
+<p>Update the same private HedgeDoc note. HedgeDoc keeps the revision history. Only the current snapshot is shown here. Leave the build selector blank to create a separate build.</p>
+<label>Existing build <select id="attachTarget"></select></label>
+<p id="autoSummary" role="status"></p><label><input id="includeParts" type="checkbox"> Add selected parts from the inventory table below and update costs</label>
+<p><a href="#rows">Review inventory selections</a> · Existing reservations, labour and benchmarks are kept.</p>
+<button type="button" id="attachScan">Preview update</button>
+<pre id="versionPreview" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<button type="button" hidden id="saveVersion"></button>
+<p id="attachStatus" role="status"></p></section>
+<h2>Review inventory matches</h2><section><h3>HedgeDoc inventory review</h3>
+<div id="inventoryCheck" aria-live="polite"></div><button type="button" id="findMissing">Find missing components</button><p id="missingStatus" role="status"></p><div id="missingRows"></div><button type="button" id="createMissing" hidden>Create selected inventory with Hermes</button><pre id="missingReport"></pre></section><p>Suggestions only. Check quantities and select missing parts manually.</p><form id="create"><label>Build name <input name="name" required maxlength="120"></label><label>OS <input name="os" required maxlength="120"></label><label>Labour rate GBP/hour <input name="rate" type="number" min="0" step="0.01" required></label><label>Overhead % <input name="profit" type="number" min="0" max="1000" step="0.01" required></label><table><thead><tr><th>Select</th><th>Category / part</th><th>Available</th><th>Qty</th><th>Match evidence</th></tr></thead><tbody id="rows"></tbody></table><p><button>Create private build</button> <a href="#attachTarget">Return to version preview</a></p></form><p id="result"></p><details><summary>Detected hardware · raw output and HedgeDoc snapshot</summary><pre id="hardware"></pre></details></section><script>
+const $=s=>document.querySelector(s),f=$('#scan');let id,timer;const secure=location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname);f.elements.password.disabled=false;$('#security').textContent=secure?'Password used only for sudo on the target.':'Plain HTTP sends the password unencrypted. Leave it blank here. Use HTTPS or a trusted SSH tunnel for sudo.';async function api(action,data){const r=await fetch('/api/build-discovery/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}f.onsubmit=async e=>{e.preventDefault();f.querySelector('button').disabled=true;$('#review').hidden=true;try{const data=Object.fromEntries(new FormData(f));f.elements.password.value='';id=(await api('start',data)).id;delete data.password;poll()}catch(e){$('#status').textContent=e.message;f.querySelector('button').disabled=false}};async function poll(){try{const j=await api('status',{id});$('#status').textContent=j.stage+' · '+j.state+' '+(j.warning||'');if(j.state==='running'){timer=setTimeout(poll,1500);return}if(j.state==='done')review(j)}catch(e){$('#status').textContent=e.message}f.querySelector('button').disabled=false}$('#stop').onclick=async()=>{if(id)try{await api('cancel',{id});clearTimeout(timer);$('#status').textContent='Cancelled';f.querySelector('button').disabled=false}catch(e){$('#status').textContent=e.message}};function showHardware(j,scanId){
+ const missing=j.preview.filter(([name])=>name==='Unavailable').map(([,v])=>v)
+ const notice=$('#snapshotNotice')
+ notice.textContent=missing.length?'Partial scan. '+missing.join(' · '):'Review the readings below before saving.'
+ notice.style.color=missing.length?'#854d0e':'#245e9e'
+ const select=$('#attachTarget'),button=$('#attachScan'),status=$('#attachStatus')
+ $('#capturePreview').textContent=j.preview.map(([k,v])=>k+' — '+v).join('\n')
+ $('#machineLabel').textContent=j.machineSerial?'Machine serial '+j.machineSerial:'Serial unavailable. Existing builds cannot be updated.'
+ select.replaceChildren(new Option('Choose a build',''))
+ for(const t of j.targets)select.add(new Option(t.title+' · '+t.id+(t.serial?' · '+t.serial:''),t.id))
+ const save=$('#saveVersion'),include=$('#includeParts'),out=$('#versionPreview')
+ const matched=j.targets.filter(t=>j.machineSerial&&t.serial===j.machineSerial)
+ if(matched.length===1)select.value=matched[0].id
+ for(const t of j.targets)if(t.serial&&j.machineSerial&&t.serial!==j.machineSerial)
+   [...select.options].find(o=>o.value===t.id).disabled=true
+ const create=$('#create'),newButton=create.querySelector('button')
+ let reviewed=null,busy=false,saved=false
+ include.checked=false
+ const selected=()=>include.checked?[...$('#rows').querySelectorAll('input[type=checkbox]:checked:not(:disabled)')].map(box=>({id:box.value,qty:Number(box.closest('tr').querySelector('input[type=number]').value)})):[]
+ function reset(){
+   reviewed=null;save.hidden=true;out.textContent=''
+   button.disabled=!select.value||!j.machineSerial||busy||saved
+   newButton.disabled=!!select.value
+   for(const field of create.querySelectorAll('label>input'))field.closest('label').hidden=!!select.value
+   status.textContent=select.value?'Updating the selected note. Unchecked parts already allocated will stay reserved.':'Select an existing build or create a new one below.'
+ }
+ function suggest(){
+   const target=j.targets.find(t=>t.id===select.value)
+   const reserved=new Set(target?.reserved||[])
+   const auto=!!target&&matched.length===1&&target.id===matched[0].id
+   const chosen=[]
+   for(const box of $('#rows').querySelectorAll('input[type=checkbox]')){
+     const m=j.matches.find(x=>x.id===box.value)
+     const qty=box.closest('tr').querySelector('input[type=number]')
+     const verified=m&&/^(Serial (?:or CT number matches|and GPU variant match)|Model or part number matches|[PV]100 PCIe .*unique model match)/i.test(m.reason)
+     box.checked=!!m&&!box.disabled&&!reserved.has(box.value)&&m.qty<=Number(qty.max)&&(!target||auto&&verified)
+     if(box.checked){qty.value=m.qty;chosen.push(box.value)}
+   }
+   include.checked=auto&&chosen.length>0
+   const unavailable=[]
+   for(const item of j.inventoryReview||[]){
+     if(item.status==='existing')for(const part of item.records){
+       if(!reserved.has(part.id)&&!(part.available>0))unavailable.push(part.id+' '+item.category)
+     }
+   }
+   const info=$('#autoSummary')
+   info.textContent=[auto?'Serial matched. '+(chosen.length?'Selected for preview · '+chosen.join(', '):'No new available matches.'):'',
+     reserved.size?reserved.size+' existing reservations retained.':'',
+     unavailable.length?'Unavailable · '+unavailable.join(', ')+'. Check other builds before allocating.':''].filter(Boolean).join(' ')
+   renderInventoryCheck(j)
+   reset()
+ }
+ select.onchange=suggest
+ include.onchange=reset
+ $('#rows').oninput=e=>{
+   if(e.target.type==='checkbox'&&e.target.checked&&select.value)include.checked=true
+   if(!$('#rows').querySelector('input[type=checkbox]:checked:not(:disabled)'))include.checked=false
+   reset()
+ }
+ suggest()
+ async function sendVersion(commit){
+   if(busy||saved||!select.value)return
+   const parts=selected(),key=JSON.stringify([select.value,include.checked,parts])
+   if(include.checked&&!parts.length){status.textContent='Select available inventory below or untick Add selected parts.';return}
+   if(commit&&(!reviewed||key!==reviewed.key)){reset();status.textContent='Selections changed. Preview again.';return}
+   if(commit&&!confirm('Update the current hardware in '+select.selectedOptions[0].text+'? Verify the serial and selected parts.'))return
+   const payload={id:select.value,scanId,parts,versionAction:commit?'save':'preview',confirmToken:reviewed?.token}
+   busy=true;button.disabled=save.disabled=select.disabled=include.disabled=true
+   f.querySelector('button').disabled=true
+   status.textContent=commit?'Checking live inventory and saving…':'Reading existing build…'
+   try{
+     const response=await fetch('/api/builds/edit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+     const data=await response.json()
+     if(!response.ok)throw Error(data.error||'Update failed')
+     if(commit){
+       saved=true;save.hidden=true
+       status.textContent='Updated the existing HedgeDoc note. '
+       if(/^https?:\/\//.test(data.url)){
+         const a=document.createElement('a');a.href=data.url;a.textContent='Open in HedgeDoc';status.append(a)
+       }
+     }else{
+       if(key!==JSON.stringify([select.value,include.checked,selected()]))throw Error('Selection changed. Preview again.')
+       reviewed={...data,key};out.textContent=data.preview;save.hidden=false
+       save.textContent='Save update to HedgeDoc'
+       status.textContent='Review the changes below. Nothing saved yet.'
+     }
+   }catch(e){reviewed=null;save.hidden=true;status.textContent=e.message}
+   finally{
+     busy=false;save.disabled=button.disabled=include.disabled=select.disabled=saved
+     f.querySelector('button').disabled=false
+   }
+ }
+ button.onclick=()=>sendVersion(false)
+ save.onclick=()=>sendVersion(true)
+}
+function review(j){$('#findMissing').disabled=false;$('#createMissing').hidden=true;$('#createMissing').disabled=false;$('#missingRows').replaceChildren();$('#missingStatus').textContent='';$('#missingReport').textContent='';$('#review').hidden=false;$('#hardware').textContent=j.hardware;const form=$('#create');form.elements.name.value=j.hardware.split('\n')[0];form.elements.os.value=(j.hardware.match(/^PRETTY_NAME="?([^"\n]+)/m)||[])[1]||'';$('#rows').replaceChildren();for(const x of j.items){const m=j.matches.find(m=>m.id===x.id),tr=document.createElement('tr');const box=document.createElement('input');box.type='checkbox';box.value=x.id;box.disabled=!(x.available>0);box.checked=!!m&&!box.disabled&&m.qty<=x.available;const qty=document.createElement('input');qty.type='number';qty.min=1;qty.max=Math.max(1,x.available||0);qty.value=box.checked?m.qty:1;for(const v of [box,(x.category||'Other')+' · '+x.id+' '+x.product,x.available??'Unknown',qty,m?.reason||'']){const td=document.createElement('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}$('#rows').append(tr)}showHardware(j,id)}$('#create').onsubmit=async e=>{e.preventDefault();if($('#attachTarget').value)return;const f=e.target,b=f.querySelector('button');b.disabled=true;try{const d=Object.fromEntries(new FormData(f));d.parts=[...$('#rows').querySelectorAll('input[type=checkbox]:checked')].map(x=>({id:x.value,qty:Number(x.closest('tr').querySelector('input[type=number]').value)}));d.specs=[];d.scanId=id;const r=await fetch('/api/builds/create',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error);location.href='/?mode=builds&edit='+encodeURIComponent(j.id)}catch(e){$('#result').textContent=e.message;b.disabled=false}};
+
+let missingJob,missingScan,reviewId;
+function renderInventoryCheck(j){
+  const el=$('#inventoryCheck'),list=j.inventoryReview||[];
+  el.replaceChildren();
+  const count=status=>list.filter(row=>row.status===status).length;
+  const summary=document.createElement('p');summary.className='count';
+  summary.textContent=(j.inventoryCount||0)+' inventory notes checked · '+count('existing')+' existing · '+count('review')+' to review · '+count('missing')+' missing';
+  el.append(summary);
+  for(const row of list){
+    const item=document.createElement('div'),decision=document.createElement('span'),main=document.createElement('div'),name=document.createElement('strong'),detail=document.createElement('span');
+    item.className='checkItem';decision.className='decision '+row.status;
+    decision.textContent=({existing:'In inventory',review:'Check manually',missing:'Missing'})[row.status];
+    name.className='partName';name.textContent=row.category+' · '+row.product+' × '+row.qty;
+    detail.className='detail';
+    const active=j.targets?.find(t=>t.id===$('#attachTarget').value)
+    const links=row.records.map(r=>r.id+(active?.reserved?.includes(r.id)?' (already on this build)':' ('+(r.available??'?')+' available of '+(r.quantity??'?')+')'));
+    detail.textContent=[...links,row.reason].join(' · ');
+    main.append(name,detail);item.append(decision,main);el.append(item);
+  }
+}
+function syncStock(items){
+  if(!items)return;
+  const existing=new Map([...$('#rows').querySelectorAll('input[type=checkbox]')].map(box=>[box.value,box]));
+  for(const part of items){
+    const box=existing.get(part.id);
+    if(box){
+      const tr=box.closest('tr'),qty=tr.querySelector('input[type=number]');
+      tr.cells[1].textContent=(part.category||'Other')+' · '+part.id+' '+part.product;
+      tr.cells[2].textContent=part.available??'Unknown';qty.max=Math.max(1,part.available||0);box.disabled=!(part.available>0);
+      if(box.disabled||Number(qty.value)>part.available){box.checked=false;qty.value=1}
+      existing.delete(part.id)
+    }else{
+      const tr=document.createElement('tr'),b=document.createElement('input'),q=document.createElement('input');
+      b.type='checkbox';b.value=part.id;b.disabled=!(part.available>0);q.type='number';q.min=1;q.max=Math.max(1,part.available||0);q.value=1;
+      for(const v of [b,(part.category||'Other')+' · '+part.id+' '+part.product,part.available??'Unknown',q,'Found in HedgeDoc']){const td=document.createElement('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}
+      $('#rows').prepend(tr)
+    }
+  }
+  for(const box of existing.values())box.closest('tr').remove();
+}
+const ms=$('#missingStatus'),find=$('#findMissing'),make=$('#createMissing');
+find.onclick=async()=>{find.disabled=true;make.hidden=true;$('#missingRows').replaceChildren();$('#missingReport').textContent='';reviewId=null;missingScan=id;f.querySelector('button').disabled=true;try{missingJob=(await api('missing',{id})).id;await waitMissing(false)}catch(e){ms.textContent=e.message;find.disabled=false}finally{f.querySelector('button').disabled=false}};
+async function waitMissing(creating){const j=await api('status',{id:missingJob});ms.textContent=j.stage+' · '+j.state+' '+(j.warning||'');if(j.state==='running'){await new Promise(r=>setTimeout(r,1500));return waitMissing(creating)}if(j.state!=='done')throw Error(j.warning||j.state);if(!creating){reviewId=j.planId;renderInventoryCheck(j);syncStock(j.items);const separate=j.proposals.filter(p=>p.distinct).length;ms.textContent=(j.proposals.length-separate)+' missing · '+separate+' to verify. Tick only physical units not already in inventory.';for(const [i,p] of j.proposals.entries()){const l=document.createElement('label'),b=document.createElement('input');b.type='checkbox';b.value=i;b.dataset.distinct=String(p.distinct);l.append(b,document.createTextNode(' '+(p.distinct?'Verify separate unit · ':'')+p.category+' · '+p.product+' × '+p.qty+' — '+p.evidence));$('#missingRows').append(l)}make.hidden=!j.proposals.length;find.disabled=false;if(!j.proposals.length)ms.textContent='No new units verified. Check the matching inventory IDs and serial numbers above.' }else{
+    $('#missingReport').textContent=j.report||'';
+    syncStock(j.items);
+    for(const x of j.newItems){
+      const b=[...$('#rows').querySelectorAll('input[type=checkbox]')].find(b=>b.value===x.inventoryId);
+      if(!b)continue;
+      const tr=b.closest('tr'),q=tr.querySelector('input[type=number]');
+      b.checked=!!x.autoSelect&&!b.disabled&&x.recommendedQty<=x.available;
+      q.value=b.checked?x.recommendedQty:1;
+      tr.cells[4].textContent=b.checked?'Verified new note · selected for this build':'New inventory · verify quantity';
+      $('#rows').prepend(tr)
+    }
+    if($('#includeParts')&&j.newItems.some(x=>x.autoSelect)){
+      $('#includeParts').checked=true
+      $('#includeParts').dispatchEvent(new Event('change'))
+    }
+    ms.textContent=j.newItems.length+' verified new notes. Check selections, then save the build.';
+    $('#missingRows').replaceChildren();make.hidden=true;find.disabled=!j.canReview;
+    if(j.inventoryReview)renderInventoryCheck(j)
+  }
+}
+make.onclick=async()=>{const selected=[...$('#missingRows').querySelectorAll('input:checked')].map(b=>Number(b.value));if(!selected.length){ms.textContent='Select at least one verified new physical unit.';return}
+const distinct=[...$('#missingRows').querySelectorAll('input:checked')].filter(b=>b.dataset.distinct==='true')
+const confirmDistinct=distinct.length>0
+const warning=confirmDistinct?'Confirm these are separate physical units from the listed inventory records. Do not proceed if unsure.\n\n'+distinct.map(b=>b.closest('label').textContent).join('\n')+'\n\n':''
+if(!confirm(warning+'Create '+selected.length+' selected private inventory records with Hermes?'))return;if(id!==missingScan){ms.textContent='Scan changed; find missing components again.';return}make.disabled=true;find.disabled=true;f.querySelector('button').disabled=true;try{missingJob=(await api('create-missing',{id,selected,planId:reviewId,confirmDistinct})).id;await waitMissing(true)}catch(e){ms.textContent=e.message+' — inspect Inventory before retrying.'}finally{f.querySelector('button').disabled=false;make.hidden=true}};
+
+// SpecDoc machine setup guide
+;(()=>{
+ const el=id=>document.getElementById(id)
+ const form=el('scan'),panel=el('machineSetup')
+ const {ip,user,connection}=form.elements
+ const key='/home/hp/.ssh/id_ed25519_memex_model_control'
+ const feedback=el('setupFeedback')
+ const refresh=()=>{
+   const valid=/^192\.168\.1\.([1-9]\d{0,2})$/.test(ip.value)&&Number(ip.value.split('.')[3])<255&&/^[a-z_][a-z0-9_-]{0,31}$/.test(user.value)
+   const target=valid?user.value+'@'+ip.value:''
+   el('setupMode').hidden=connection.value==='direct'
+   el('setupTarget').textContent=valid?'Target · '+target:'Enter a valid 192.168.1.1–254 address and SSH username above to enable steps 3 and 4.'
+   const commands=[
+     ['setupKey','ssh-copy-id -i '+key+'.pub -p 22 -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 '+target],
+     ['setupTest','ssh -T -p 22 -i '+key+' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 '+target+' hostname']
+   ]
+   for(const [id,cmd] of commands){
+     const code=el(id)
+     code.textContent=valid?cmd:'Waiting for target details'
+     code.nextElementSibling.disabled=!valid
+   }
+   feedback.textContent=''
+ }
+ for(const field of [ip,user,connection])field.addEventListener('input',refresh)
+ connection.addEventListener('change',refresh)
+ el('setupDirect').onclick=()=>{connection.value='direct';refresh()}
+ panel.addEventListener('toggle',refresh)
+ for(const button of panel.querySelectorAll('.cmd button')){
+   const code=button.previousElementSibling
+   button.onclick=async()=>{
+     if(button.disabled)return
+     try{
+       await navigator.clipboard.writeText(code.textContent)
+       feedback.textContent='Command copied.'
+     }catch{
+       const range=document.createRange(),selection=window.getSelection()
+       range.selectNodeContents(code)
+       selection.removeAllRanges()
+       selection.addRange(range)
+       let copied=false
+       try{copied=document.execCommand('copy')}catch{}
+       feedback.textContent=copied?'Command copied.':'Command selected. Press Ctrl+C or use the Copy menu.'
+     }
+     button.textContent=feedback.textContent==='Command copied.'?'Copied':'Selected'
+     setTimeout(()=>{button.textContent='Copy'},2000)
+   }
+ }
+ const status=el('status')
+ new MutationObserver(()=>{
+   if(/host key verification failed|no ED25519 host key|permission denied \(publickey/i.test(status.textContent))panel.open=true
+ }).observe(status,{childList:true,subtree:true,characterData:true})
+ refresh()
+})()
 </script>

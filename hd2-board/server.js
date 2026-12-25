@@ -286,11 +286,18 @@ function esc (value) {
 }
 
 async function sourceJson (pathname, timeoutMs = FETCH_TIMEOUT_MS) {
+  const get = () => sourceGetOnce(pathname, timeoutMs)
+  if (pathname.startsWith('/api/builds?discovery=')) return get()
+  return require('./discovery-wait').readPage(get)
+}
+
+async function sourceGetOnce (pathname, timeoutMs) {
   const res = await fetch(`${SOURCE}${pathname}`, {
     headers: { accept: 'application/json' },
     signal: AbortSignal.timeout(timeoutMs)
   })
   const text = await res.text()
+  if (res.status === 429) throw require('./discovery-wait').adapterRateLimit(res,text)
   if (!res.ok) throw new Error(`adapter ${pathname}: HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
   return text ? JSON.parse(text) : null
 }
@@ -885,7 +892,7 @@ function page (specs, params, sourceAt) {
 .llm-task-approved{border-color:var(--success)}
 </style>
 </head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a><a href="/?mode=inventory">Inventory</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a><a href="/?mode=inventory">Inventory</a><a href="/?mode=builds">Builds</a><a href="/?mode=benchmarks">Benchmarks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <form class="refresh-form" onsubmit="refreshSpecs(event,this)">
   <label for="refresh-path">Code path</label>
   <input id="refresh-path" name="path" type="text" value="${esc(refreshPath)}" spellcheck="false">
@@ -1517,7 +1524,7 @@ function taskPage (tasks, params, sourceAt) {
 .task-actions{display:flex;gap:8px;align-items:center;margin-top:10px}.task-action-status{font-size:12px;color:var(--muted)}
 ${TASK_CHAT_CSS}
 </style></head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a><a href="/?mode=inventory">Inventory</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a><a href="/?mode=inventory">Inventory</a><a href="/?mode=builds">Builds</a><a href="/?mode=benchmarks">Benchmarks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
 <main><div class="page-heading"><div><h1>Tasks</h1><p class="context">Markdown checkboxes stored in HedgeDoc notes</p></div></div>
 ${TASK_CHAT_HTML}
 <form class="toolbar" method="get" action="/">
@@ -1562,7 +1569,40 @@ ${TASK_CHAT_JS}
 </body></html>`
 }
 
+function specdocEnginePanel(res,status,type,body){
+  if(status!==200||!String(type).includes('text/html')||!res.req)return body
+  const u=new URL(res.req.url,'http://localhost')
+  if(!(/^benchmarks?$/i.test(u.searchParams.get('mode')||'')||/^\/benchmarks?\/?$/i.test(u.pathname)))return body
+  const box=`<section id="specdoc-engine-card" style="margin:12px;padding:12px;background:#eef5ff;color:#142a40;border:1px solid #bdcee1;border-radius:6px;font:14px system-ui">
+  <strong>192.168.1.169 · Automatic engine</strong> · Gemma 4 12B QAT Q4_0 · 25,600 context
+  <button type="button" id="sd-engine-refresh">Check engine</button>
+  <div role="status" id="sd-engine-result">Checking…</div>
+  <small>After a powered-off card swap, the next launch selects Kepler for K80 or Maxwell for M60. This profile applies to .169 only.</small>
+  </section><script>(()=>{const b=document.getElementById('sd-engine-refresh'),r=document.getElementById('sd-engine-result')
+  async function check(){b.disabled=true
+  try{const response=await fetch('/api/specdoc-engine',{cache:'no-store'})
+  if(!response.ok)throw Error()
+  const x=await response.json()
+  r.textContent=x.gpu+' → '+x.engine+' · '+x.state}
+  catch{r.textContent='Cannot verify engine on .169. Check the gateway before benchmarking.'}
+  finally{b.disabled=false}}
+  b.onclick=check;check()})()</script>`
+  if(!/<body\b/i.test(String(body)))return box+String(body)
+  return String(body).replace(/<body\b[^>]*>/i,tag=>tag+box)
+}
+
+function specdocMeterPanel(res,status,type,body){
+  if(status!==200||!String(type).includes('text/html')||!res.req)return body
+  const u=new URL(res.req.url,'http://localhost')
+  if(!(/^benchmarks?$/i.test(u.searchParams.get('mode')||'')||/^\/benchmarks?\/?$/i.test(u.pathname)))return body
+  const code=require('node:fs').readFileSync(require('node:path').join(__dirname,'specdoc-hardware.js'),'utf8')
+  const block='<script data-sd-hardware>'+code+'</script>'
+  const html=String(body)
+  return /<\/body>/i.test(html)?html.replace(/<\/body>/i,tag=>block+tag):html+block
+}
 function send (res, status, type, body, extra = {}) {
+  body=specdocMeterPanel(res,status,type,body)
+  body=specdocEnginePanel(res,status,type,body)
   const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body)
   res.writeHead(status, { 'content-type': type, 'content-length': buffer.length, ...extra })
   res.end(buffer)
@@ -1621,7 +1661,61 @@ const TASK_CHAT_JS = fs.readFileSync(path.join(__dirname, 'task-chat-ui.js'), 'u
 
 const server = http.createServer(async (req, res) => {
   try {
+    if(req.method==='GET'&&req.url.startsWith('/api/specdoc-telemetry?')){
+      const headers={'cache-control':'no-store'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',headers)
+      const p=new URL(req.url,'http://localhost').searchParams
+      const machine=p.get('machine')||'169'
+      const endpoint=machine==='185'?'http://192.168.1.185:8080':machine==='169'?'http://192.168.1.169:8080':null
+      if(!endpoint)return send(res,400,'text/plain','Unknown benchmark host',headers)
+      const start=p.get('start'),ms=p.get('ms')
+      if(!/^[0-9]{13}$/.test(start)||!/^\d{4,7}$/.test(ms)||+ms>3600000)return send(res,400,'text/plain','Invalid interval',headers)
+      try{
+        const result=await fetch(endpoint+'/specdoc-telemetry?start='+start+'&ms='+ms,{signal:AbortSignal.timeout(8000),redirect:'error'})
+        if(!result.ok)throw Error()
+        const data=await result.json()
+        return send(res,200,'application/json',JSON.stringify({report:data.report||null}),headers)
+      }catch{return send(res,502,'text/plain','Hardware report unavailable',headers)}
+    }
+
+    if(req.method==='GET'&&req.url==='/api/specdoc-engine'){
+      const h={'cache-control':'no-store'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',h)
+      try{
+        const result=await fetch('http://192.168.1.169:8080/specdoc-engine',{signal:AbortSignal.timeout(9000),redirect:'error'})
+        if(!result.ok)throw Error()
+        const {gpu,engine,state}=await result.json()
+        if(!['Tesla K80','Tesla M60','Unknown'].includes(gpu)||!['Kepler','Maxwell','Unavailable'].includes(engine)||!['Profile running','Other backend','Idle or stopped'].includes(state))throw Error()
+        return send(res,200,'application/json',JSON.stringify({gpu,engine,state}),h)
+      }catch{return send(res,502,'text/plain','Engine unavailable',h)}
+    }
+
     const url = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`)
+    if(url.pathname==='/'&&url.searchParams.get('mode')==='marketplace'){
+      const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
+      if(req.method!=='GET')return send(res,405,'text/plain','GET required',headers)
+      try{
+        const data=await sourceJson('/api/marketplace?id='+encodeURIComponent(url.searchParams.get('id')||''),60000)
+        return send(res,200,'text/html; charset=utf-8',require('./builds-board').marketplace(data),headers)
+      }catch(e){return send(res,503,'text/plain','Draft unavailable. Check the private build and retry in a minute.',headers)}
+    }
+    if((url.pathname==='/'&&url.searchParams.get('mode')==='benchmarks')||url.pathname==='/api/benchmarks'){
+      const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
+      if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
+      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('./builds-board').benchmarkPage(),headers)
+      const reply=(status,data)=>send(res,status,'application/json',JSON.stringify(data),headers)
+      if(url.pathname!=='/api/benchmarks'||req.method!=='POST'||!['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return reply(403,{error:'Forbidden'})
+      try{
+        const input=JSON.parse(await readRequestBody(req,2048))
+        const data=await require('./builds-board').benchmarks.action(input,()=>sourceJson('/api/benchmark-builds',120000),async payload=>{
+          const r=await fetch(SOURCE+'/api/benchmark-builds',{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)})
+          const out=await r.json()
+          if(!r.ok||!out.ok)throw Error(out.error||'Unable to save the report')
+        })
+        return reply(200,data)
+      }catch(e){return reply(400,{error:e.message})}
+    }
     if ((url.pathname==='/'&&url.searchParams.get('mode')==='builds')||url.pathname==='/api/builds/create'||url.pathname==='/api/builds/edit') {
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
       const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
@@ -1630,8 +1724,11 @@ const server = http.createServer(async (req, res) => {
       if(req.method==='POST'&&['/api/builds/create','/api/builds/edit'].includes(url.pathname)){
         if(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(res,403,'application/json',JSON.stringify({error:'Origin mismatch'}),headers)
         if(!String(req.headers['content-type']).startsWith('application/json'))return send(res,415,'application/json',JSON.stringify({error:'JSON required'}),headers)
-        const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(120000)})
-        return send(res,r.status,'application/json',await r.text(),headers)
+        let payload
+        try { payload=require('./discovery').bindScan(await readRequestBody(req,32768),url.pathname) }
+        catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+        const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:payload,signal:AbortSignal.timeout(120000)})
+        return send(res,r.status,'application/json',await r.text(),r.status===429?{...headers,'retry-after':r.headers.get('retry-after')||'300'}:headers)
       }
       return send(res,405,'text/plain','Method not allowed',headers)
     }
@@ -1650,19 +1747,67 @@ const server = http.createServer(async (req, res) => {
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"',...headers});
       if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('fs').readFileSync(require('path').join(__dirname,'discovery.html'),'utf8'),headers);
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers);
-      try {const input=JSON.parse(await readRequestBody(req,8192));const d=require('./discovery');const action=url.pathname.split('/').pop();const secure=!!req.socket.encrypted||(['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host));let result;if(action==='start')result=d.start(input,secure,()=>sourceJson('/api/builds',120000),HERMES_HOST);else if(action==='status')result=d.status(input.id);else if(action==='cancel')result=d.cancel(input.id);else if(action==='missing'||action==='create-missing')result=await d.missing({...input,action:action==='create-missing'?'create':'plan'},()=>sourceJson('/api/builds',120000),HERMES_HOST);else throw Error('Unknown action');return send(res,200,'application/json',JSON.stringify(result),headers)}catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {const input=JSON.parse(await readRequestBody(req,8192));const d=require('./discovery');const action=url.pathname.split('/').pop();const secure=!!req.socket.encrypted||(['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host));let result;if(action==='start')result=d.start(input,secure,fresh=>sourceJson('/api/builds?discovery=1'+(fresh?'&verify=1':''),120000),HERMES_HOST);else if(action==='status')result=d.status(input.id);else if(action==='cancel')result=d.cancel(input.id);else if(action==='missing'||action==='create-missing')result=await d.missing({...input,action:action==='create-missing'?'create':'plan'},fresh=>sourceJson('/api/builds?discovery=1'+(fresh?'&verify=1':''),120000),HERMES_HOST);else throw Error('Unknown action');return send(res,200,'application/json',JSON.stringify(result),headers)}catch(e){return send(res,400,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
+    if (url.pathname === '/api/builds/pricing') {
+      const headers = {'cache-control':'no-store','referrer-policy':'no-referrer'}
+      const reply = (status,body) => send(res,status,'application/json',JSON.stringify(body),headers)
+      if (!require('./inventory-board').authorized(req)) return reply(401,{error:'Login required'})
+      if (req.method !== 'POST') return reply(405,{error:'POST required'})
+      if (![`http://${req.headers.host}`,`https://${req.headers.host}`].includes(req.headers.origin))
+        return reply(403,{error:'Invalid origin'})
+      if (String(req.headers['content-type']).split(';')[0].trim().toLowerCase() !== 'application/json')
+        return reply(415,{error:'JSON required'})
+      try {
+        const input = JSON.parse(await readRequestBody(req,32768))
+        return reply(200,require('./build-pricing').action(input,sourceJson,HERMES_HOST))
+      } catch (e) {
+        if ([400,404,409].includes(e.statusCode)) return reply(e.statusCode,{error:e.message})
+        return reply(400,{error:'Invalid pricing request'})
+      }
     }
     if (url.pathname === '/api/inventory/price') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
-      try {const input=JSON.parse(await readRequestBody(req,8192));return send(res,200,'application/json',JSON.stringify(await require('./inventory-pricing').research(input,HERMES_HOST)),headers)}catch(e){const status=e.statusCode===400||e instanceof SyntaxError?400:502;console.error('[inventory-price]',e.message);return send(res,status,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {
+        const input=JSON.parse(await readRequestBody(req,8192))
+        const {research}=require('./inventory-pricing')
+        if(input?.action){
+          try{
+            const result=require('./price-jobs').action(input,HERMES_HOST,research)
+            return send(res,input.action==='start'?202:200,'application/json',JSON.stringify(result),headers)
+          }catch(e){return send(res,e.statusCode||400,'application/json',JSON.stringify({error:e.message}),headers)}
+        }
+        return send(res,200,'application/json',JSON.stringify(await research(input,HERMES_HOST)),headers)
+      }catch(e){const status=e.statusCode===400||e instanceof SyntaxError?400:502;console.error('[inventory-price]',e.message);return send(res,status,'application/json',JSON.stringify({error:e.message}),headers)}
     }
-    if (url.pathname === '/api/inventory/cost') {
+    if (url.pathname === '/api/inventory/cost' || url.pathname === '/api/inventory/delete') {
       const headers={'cache-control':'no-store'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'application/json',JSON.stringify({error:'Login required'}),headers)
       if(req.method!=='POST'||(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)||!String(req.headers['content-type']).startsWith('application/json'))return send(res,403,'application/json',JSON.stringify({error:'Invalid request'}),headers)
-      try {const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(60000)});return send(res,r.status,'application/json',await r.text(),headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
+      try {const r=await fetch(SOURCE+url.pathname,{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:await readRequestBody(req,32768),signal:AbortSignal.timeout(60000)});return send(res,r.status,'application/json',await r.text(),r.status===429?{...headers,'retry-after':r.headers.get('retry-after')||'300'}:headers)}catch(e){return send(res,502,'application/json',JSON.stringify({error:e.message}),headers)}
+    }
+    if ((url.pathname==='/'&&url.searchParams.get('mode')==='nvme')||url.pathname==='/api/inventory/nvme'){
+      const inv=require('./inventory-board'),headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
+      if(!inv.authorized(req))return send(res,401,'text/plain','Inventory login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
+      const reply=(status,value)=>send(res,status,'application/json',JSON.stringify(value),headers)
+      try{
+        if(url.pathname==='/'&&req.method==='GET'){
+          const data=await sourceJson('/api/nvme-comparison',120000)
+          return send(res,200,'text/html; charset=utf-8',inv.comparePage(data,url.searchParams.get('target')),headers)
+        }
+        if(url.pathname!=='/api/inventory/nvme'||req.method!=='POST'||!['https://'+req.headers.host,'http://'+req.headers.host].includes(req.headers.origin)||!String(req.headers['content-type']).startsWith('application/json'))return reply(403,{error:'Forbidden'})
+        const payload=JSON.parse(await readRequestBody(req,1024))
+        if(payload.action==='saveSmart')return reply(200,await inv.saveSmart(payload,async record=>{
+          const r=await fetch(SOURCE+'/api/nvme-save',{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:JSON.stringify(record),signal:AbortSignal.timeout(90000)})
+          const result=await r.json()
+          if(!r.ok)throw Error(result.error||'Check HedgeDoc for the save result.')
+          return result
+        }))
+        if(payload.action==='smart')return reply(200,await inv.smartJob(payload,require('./discovery').readNVMe))
+        return reply(200,inv.compareJob(payload,HERMES_HOST,require('./discovery').nvmeResearch))
+      }catch(error){return reply(error.statusCode===429?429:400,{error:error.message})}
     }
     if (url.pathname === '/' && url.searchParams.get('mode') === 'inventory') {
       const inventory = require('./inventory-board')
@@ -2180,6 +2325,7 @@ const server = http.createServer(async (req, res) => {
     const data = await loadSpecs()
     return send(res, 200, 'text/html; charset=utf-8', page(data.specs, url.searchParams, data.at), { 'cache-control': 'no-store' })
   } catch (e) {
+    if (e.statusCode === 429) return send(res,429,'text/plain; charset=utf-8',e.message,{'retry-after':String(e.retryAfterSeconds),'cache-control':'no-store'})
     console.error(e)
     return send(res, 502, 'text/plain; charset=utf-8', `board source error: ${e.message}\n`)
   }
