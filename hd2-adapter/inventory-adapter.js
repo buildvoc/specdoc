@@ -59,6 +59,7 @@ function costMarkdown(before,cost){
  return before.slice(0,m.index)+ '---'+nl+yaml+nl+'---'+(m[0].endsWith('\n')?nl:'')+before.slice(m[0].length)
 }
 async function updateCost(ctx,input,cookie){
+ if(input.kind==='required') return require('./required-estimate').updateEstimate(ctx,input,cookie)
  const id=input.alias;if(typeof id!=='string'||!id||id.length>200)throw Error('Invalid note alias');const owned=await ctx.hdFetchJson('/api/v2/me/notes');const n=owned.find(n=>ctx.primaryAlias(n)===id);if(!n)throw Error('Inventory note not owned');const tags=ctx.normalizeTags(n.tags);if(tags.some(t=>['memex-wiki','memex-source-summary'].includes(t))||(!tags.includes('inventory')&&!/^hp-\d+$/i.test(id)))throw Error('Not an inventory note');
  const read=async()=>{const r=await ctx.hdFetchJson('/api/v2/notes/'+encodeURIComponent(id));if(typeof r?.content!=='string')throw Error('Missing note');return r.content};const before=await read();const item=parse(before,{title:n.title||id});if(!item||item.currency!=='GBP')throw Error('Not a GBP inventory note');if(revision(before)!==input.revision)throw Error('Note changed; refresh Inventory');const after=costMarkdown(before,input.cost);if(after!==before){const oldEnd=/^---[ \t]*\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(before)[0].length;const newEnd=after.length-before.length+oldEnd;await require('./task-realtime').writeRealtime({base:ctx.HD2_URL,noteId:id,cookie,before,after,edits:[{index:0,remove:oldEnd,insert:after.slice(0,newEnd)}],verify:read})}return {ok:true}
 }

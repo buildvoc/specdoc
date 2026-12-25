@@ -15,7 +15,8 @@ function parse(text,n,alias,base,tags){
   const row=k=>(new RegExp('^\\|[ \\t]*'+k+'[ \\t]*\\|[ \\t]*([^|\\r\\n]+)\\|','mi').exec(text)?.[1]||'').trim()
   const product=(/^#[ \t]+(.+)$/m.exec(text)?.[1]||field('title')||n.title||alias).replace(/^(required|ordered)\s*[-:–—]\s*/i,'').trim()
   const cost=field('estimated_unit_cost')
-  return {product,alias,status,quantityRequired:qty,category:field('category')||row('Category'),
+  const revision=require('node:crypto').createHash('sha256').update(text).digest('hex')
+  return {product,alias,revision,status,quantityRequired:qty,category:field('category')||row('Category'),
     manufacturer:field('manufacturer')||row('Manufacturer'),brand:field('brand')||row('Brand'),
     partNumber:field('part_number')||row('Part number'),currency:field('currency')||'GBP',
     estimate:/^\d{1,7}(?:\.\d{1,2})?$/.test(cost)?Number(cost):null,url:base+'/n/'+encodeURIComponent(alias)}
