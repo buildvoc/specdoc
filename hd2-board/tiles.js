@@ -9,6 +9,15 @@ const paths = {
   marketplace: 'M3 10l2-7h14l2 7 M3 10q2 6 6 0 3 6 6 0 4 6 6 0 M5 13v8h14v-8 M10 21v-5h4v5',
   arrow: 'M4 12h16 M14 6l6 6-6 6'
 }
+const colours = {
+  specs: '#465777', tasks: '#6c43bd', inventory: '#007867',
+  builds: '#245fc4', benchmarks: '#aa5410', marketplace: '#b43168'
+}
+function favicon (id) {
+  if (!Object.hasOwn(colours, id)) id = 'specs'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${colours[id]}"/><path transform="translate(4 4)" d="${paths[id]}" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  return '<link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64') + '">'
+}
 function icon (id) {
   return '<svg class="tile-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[id] + '"/></svg>'
 }
@@ -31,4 +40,4 @@ function machine (b, market, esc) {
     '<div class="machine-actions"><a href="/?mode=builds&amp;edit=' + id + '">Edit build</a>' +
     (b.current === false ? '<span>Archived</span>' : '<a href="' + url + '">Open advert ' + icon('arrow') + '</a>') + '</div></article>'
 }
-module.exports = { navigation, machine }
+module.exports = { navigation, machine, favicon }

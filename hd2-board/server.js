@@ -1681,10 +1681,34 @@ function marketplaceIndex ({ builds }) {
     </main></body></html>`
 }
 
+// Standalone editors and comparison pages use both full and abbreviated HTML.
+function detailBoardPage (html, mode) {
+  const inventory = mode === 'price' || mode === 'nvme'
+  const parent = inventory ? 'inventory' : 'builds'
+  const start = html.match(/^<!doctype html>\s*(?:<html[^>]*>\s*)?(?:<head>\s*)?([\s\S]*?<\/style>)\s*(?:<\/head>\s*)?(?:<body>\s*)?/i)
+  if (!start) throw Error('Missing board page head')
+  const content = html.slice(start[0].length).replace(/(?:<\/body>\s*)?(?:<\/html>)?\s*$/i, '')
+  const main = content.startsWith('<main>') ? content : '<main>' + content + '</main>'
+  return '<!doctype html><html lang="en"><head>' + start[1] +
+    '<link rel="stylesheet" href="/assets/ui.css"></head><body class="board-page">' +
+    sharedNavbar(parent) + '<div class="board-detail">' + main + '</div></body></html>'
+}
+
 function send (res, status, type, body, extra = {}) {
+  if (status === 200 && typeof body === 'string' && type.startsWith('text/html') && res.req) {
+    const url = new URL(res.req.url, 'http://localhost')
+    const mode = url.searchParams.get('mode')
+    if (url.pathname === '/' && !body.includes('<header class="app-header tile-header">') &&
+        (['price','nvme','discover-build'].includes(mode) || (mode === 'builds' && url.searchParams.has('edit')))) {
+      body = detailBoardPage(body, mode)
+    }
+  }
   if (status === 200 && typeof body === 'string' && type.startsWith('text/html') && body.includes('<header class="app-header tile-header">')) {
     body = body.replace(/<title>(?:SpecDoc )?([^<]+?)(?: · SpecDoc)?<\/title>/, '<title>$1</title>')
-      .replace('</head>', '<link rel="stylesheet" href="/assets/tiles.css?v=2"></head>')
+      .replace('</head>', () => {
+        const active = body.match(/class="tile-([a-z]+)" aria-current="page"/)?.[1]
+        return require('./tiles').favicon(active) + '<link rel="stylesheet" href="/assets/tiles.css?v=3"></head>'
+      })
       .replace('<body class="board-page">','<body class="board-page tile-page">')
   }
   body=specdocMeterPanel(res,status,type,body)

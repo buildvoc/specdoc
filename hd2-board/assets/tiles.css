@@ -171,3 +171,20 @@ body.tile-page {
   .tile-page .refresh-form,.tile-page main .toolbar,.tile-page main .issues-panel {padding:12px}
   .tile-page .refresh-monitor {width:100%}
 }
+
+/* Keep the navigation full width on pages with narrow editor forms. */
+body.tile-page:has(> .board-detail) {margin:0;padding:0;max-width:none;width:auto}
+.tile-page:has(> .board-detail) .tile-header .app-nav {padding:0;border:0;margin:0}
+.tile-page:has(> .board-detail) .tile-header button {width:auto;background:var(--surface);color:var(--text);border:1px solid var(--border)}
+.board-detail main {max-width:1400px}
+.board-detail main:has(> #legacy) {max-width:760px}
+.board-detail main:has(> #run),.board-detail main:has(#scan) {max-width:1120px}
+.board-detail main h1 {margin:14px 0 18px;overflow-wrap:anywhere}
+.board-detail main a {color:var(--accent)}
+.board-detail main :is(section,fieldset,form#legacy) {background:var(--surface);border-color:var(--border)}
+.board-detail main :is(input:not([type=checkbox]),select,textarea) {background:var(--surface);color:var(--text);border:1px solid var(--border);padding:8px 10px;max-width:100%}
+.board-detail main button {background:var(--surface);color:var(--text);border:1px solid var(--border);padding:7px 11px}
+.board-detail main #run {background:var(--primary);color:white;margin-bottom:10px}
+.board-detail main table {background:var(--surface);color:var(--text)}
+.board-detail main :is(th,td) {border-color:var(--border)}
+.board-detail main tr:nth-child(even) {background:var(--canvas)}
