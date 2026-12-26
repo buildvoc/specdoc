@@ -4,7 +4,7 @@ function buildList(builds){
  const count=builds.filter(b=>b.current===false).length
  return `<section aria-label="Build list">
  ${count?'<input type="checkbox" id="show-archived" autocomplete="off"> <label for="show-archived">Show archived builds ('+count+')</label>':''}
- ${builds.map(b=>`<p${b.current===false?' class="archived"':''}><a href="${esc(b.url)}">${esc(b.title)}</a> · <a href="/?mode=builds&amp;edit=${encodeURIComponent(b.id)}">Edit Build</a>${b.current===false?' · Archived':' · <a href="/?mode=marketplace&amp;id='+encodeURIComponent(b.id)+'">Tech Revival advert</a>'}</p>`).join('')}
+ <div class="machine-grid">${builds.map(b=>require('./tiles').machine(b,false,esc)).join('')}</div>
  </section>`
 }
 function page(data,selected=[]){return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SpecDoc Builds</title><style>#show-archived:not(:checked)~.archived{display:none}label[for=show-archived]{display:inline;cursor:pointer}#show-archived{vertical-align:middle}*{box-sizing:border-box}body{font:14px/1.5 system-ui,sans-serif;background:#f3f6fa;color:#172538;margin:0 auto;padding:clamp(14px,3vw,32px);max-width:1250px}a{color:#245e9e;text-underline-offset:3px}h1{font-size:clamp(21px,3vw,30px);line-height:1.25;margin:18px 0 22px;overflow-wrap:anywhere}h2{font-size:19px;margin:20px 0 8px}nav{display:flex;flex-wrap:wrap;gap:16px;padding:12px 0;border-bottom:1px solid #dce3eb}form{display:grid;gap:12px;background:white;border:1px solid #dce3eb;border-radius:16px;padding:clamp(12px,2vw,24px);box-shadow:0 4px 18px #1725380a;min-width:0}label{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:0;font-weight:550}label>input:not([type=checkbox]),label>select{flex:1 1 220px;min-width:0;max-width:100%}input,select,button{font:inherit;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:inherit}input[type=checkbox]{accent-color:#245e9e;width:18px;height:18px;flex:none}input:focus,select:focus,button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}button{background:#245e9e;color:white;border:0;font-weight:650;cursor:pointer;justify-self:start;padding:11px 20px}button:disabled{opacity:.55;cursor:wait}fieldset{min-width:0;border:1px solid #dce3eb;border-radius:12px;padding:12px}legend{font-weight:700;padding:0 8px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 8px;text-align:left;border-bottom:1px solid #e5eaf0}th{background:#edf2f7;font-weight:650}tr:nth-child(even){background:#f8fafc}td input[type=number]{width:76px}.scroll{overflow:auto;max-width:100%}form>p{margin:0;color:#526276}#result:not(:empty){padding:10px 14px;background:#fff4e5;color:#854d0e;border-radius:8px}#result:empty{display:none}form>section{border:1px solid #dce7f4!important;border-radius:12px!important;max-width:none!important}#sale{font-size:clamp(20px,3vw,30px)!important}#edit>h2{border-top:1px solid #e5eaf0;padding-top:16px}@media(max-width:520px){label>input:not([type=checkbox]),label>select{flex-basis:100%}td,th{padding:7px 5px}button{width:100%}}</style></head><body><nav><a href="/">Specifications</a><a href="/?mode=tasks">Tasks</a><a href="/?mode=inventory">Inventory</a><a href="/?mode=builds">Builds</a><a href="/?mode=benchmarks">Benchmarks</a></nav><h1>Builds</h1><p><a href="/?mode=discover-build">Discover Build from IP</a></p><p>Private HedgeDoc records. Unknown costs remain unknown.</p>${buildList(data.builds)}<h2>Create Build</h2><form id="build"><label>Name <input name="name" required maxlength="120"></label><label>Operating system <input name="os" required maxlength="120" placeholder="Ubuntu 24.04 LTS"></label><label>Labour rate GBP/hour <input name="rate" type="number" min="0" step="0.01" required></label><label>Overhead % (parts + labour) <input name="profit" type="number" min="0" max="1000" step="0.01" required></label><fieldset><legend>Inventory</legend><div class="scroll"><table><tr><th>Select</th><th>Part</th><th>Available</th><th>Qty</th><th>Unit cost GBP</th></tr>${data.items.map(x=>`<tr><td><input type="checkbox" name="part" value="${esc(x.inventoryId)}" ${x.available>0?'':'disabled'} ${selected.includes(x.inventoryId)&&x.available>0?'checked':''}></td><td>${esc(x.inventoryId)} · ${esc(x.product)}</td><td>${esc(x.available??'Unknown')}</td><td><input type="number" min="1" max="${Math.max(1,x.available||0)}" value="1" aria-label="Quantity"></td><td>${esc(x.unitCost??'Unknown')}</td></tr>`).join('')}</table></div></fieldset><fieldset><legend>Software specifications</legend>${data.specs.map(s=>`<label><input type="checkbox" name="spec" value="${esc(s.id)}"> ${esc(s.title)} — ${esc(s.repo)}</label>`).join('')}</fieldset><button>Create private build</button><p id="result" role="status"></p></form><script>document.querySelector('#build').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button'),r=document.querySelector('#result');const parts=[...f.querySelectorAll('[name=part]:checked')].map(x=>({id:x.value,qty:Number(x.closest('tr').querySelector('[type=number]').value)}));if(!parts.length){r.textContent='Select parts';return}b.disabled=true;try{const response=await fetch('/api/builds/create',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:f.elements.name.value,os:f.elements.os.value,rate:f.elements.rate.value,profit:f.elements.profit.value,parts,specs:[...f.querySelectorAll('[name=spec]:checked')].map(x=>x.value)})});const d=await response.json();if(!response.ok)throw Error(d.error||'Create failed');r.textContent='Created '+d.id;location.assign('/?mode=builds')}catch(err){r.textContent=err.message;b.disabled=false}})</script></body></html>`}
@@ -113,6 +113,10 @@ function listingEditor(){
  function refresh(){
   const info=el('advertRunInfo')
   if(info)info.textContent=el('runChoice').selectedOptions?.[0]?.dataset.info||'No benchmark selected.'
+  const selected=el('runChoice').selectedOptions[0]
+  el('cardState').textContent=!val('runChoice')?'No writing benchmark selected.':
+    selected?.dataset.scores==='yes'?'Published scores included below the price.':
+    'No unique model card available. Check the model ID and HedgeDoc tags.'
   const pc=mode==='pc'
   const base=pc&&buildPrice?buildPrice:val('price')
   const pennies=Math.round(Number(base)*100)
@@ -135,7 +139,7 @@ function listingEditor(){
   if(invalid){el('preview').value='';el('status').textContent='Check the price and discount.';return ''}
   const price=pc?(pennies?'Price '+money(pennies-cut):'Message for a price.'):el('price').validity.valid&&Number(val('price'))>0?(mode==='pc'?'Price £':'Service fee £')+Number(val('price')).toFixed(2):(mode==='pc'?'Message for a price.':'')
   const m=settings()
-  const desc=[price,val('description'),m.subscription?'No monthly subscription is needed for the supplied local AI.':'',m.accessories?'Accessories included – '+m.accessories:'',m.warranty?'Warranty – '+m.warranty:'',val('runChoice'),val('included'),'Delivery and setup only'+(val('area')?' in '+val('area'):'')+'. No collection.'].filter(Boolean).join('\n\n')
+  const desc=[price,val('runChoice'),val('description'),m.subscription?'No monthly subscription is needed for the supplied local AI.':'',m.accessories?'Accessories included – '+m.accessories:'',m.warranty?'Warranty – '+m.warranty:'',val('included'),'Delivery and setup only'+(val('area')?' in '+val('area'):'')+'. No collection.'].filter(Boolean).join('\n\n')
   el('preview').value=[val('title'),desc].filter(Boolean).join('\n\n')
   el('status').textContent=''
   return desc
@@ -181,7 +185,12 @@ function listingEditor(){
   }
   if(x.mode==='service'){selector.value='service';selector.onchange()}
   for(const k of fields)el(k).value=x[k]
-  if(!el('runChoice').value)el('runChoice').value=''
+  const choice=el('runChoice')
+  if(x.runChoice&&!choice.value){
+   const matches=[...choice.options].filter(o=>!o.disabled&&o.dataset.timing===x.runChoice)
+   choice.value=matches.length===1?matches[0].value:''
+   if(!choice.value)el('revisionInfo').textContent+=' Select the writing benchmark again. The saved result is unavailable or ambiguous.'
+  }
   if(mode==='pc'&&buildPrice)el('price').value=buildPrice
   if(mode==='pc'&&saved.wasLive&&!buildPrice)el('price').value=''
   el('discountUnit').value=x.discountUnit
@@ -210,20 +219,37 @@ function listingEditor(){
  }
 
 }
-module.exports.marketplace=f=>{
+module.exports.marketplace=(f,header='<a href="/?mode=builds">← SpecDoc Builds</a>')=>{
  const d=computerCopy(f),service=listingCopy({...f,times:{}})
  const options=(f.choices||[]).filter(row=>row.verified).map((row,i)=>{
   const sentence=listingCopy({times:row.times}).description.split('\n\n').find(p=>p.startsWith('With the AI already running,'))||''
-  const value=sentence?(row.cardTiming||sentence):'' // SpecDoc model scores v3
+  const value=sentence?(row.cardTiming||sentence):''
   const info=[row.label,row.first>0?'First output '+row.first+' s':'',row.follow>0?'Typical start '+row.follow+' s':''].filter(Boolean).join(' · ')
-  return '<option data-info="'+esc(info)+'" value="'+esc(value)+'"'+(!value?' disabled':i===0&&row.verified?' selected':'')+'>'+esc(row.label)+'</option>'
+  return '<option data-timing="'+esc(row.timing||sentence)+'" data-scores="'+(row.card?'yes':'no')+'" data-info="'+esc(info)+'" value="'+esc(value)+'"'+(!value?' disabled':i===0&&row.verified?' selected':'')+'>'+esc(row.label)+'</option>'
  }).join('')
- return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tech Revival advert · SpecDoc</title>
- <style>*{box-sizing:border-box}body{background:#f1f6f8;color:#142f3c;font:16px/1.45 system-ui;margin:3% auto;padding:0 20px;max-width:1150px}a{color:#075e73}h1{letter-spacing:-.04em;margin-bottom:8px}h2{font-size:19px;margin:0 0 14px}main,.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{background:white;border:1px solid #d3dfe3;border-radius:14px;padding:20px;min-width:0}label{display:block;font-size:14px;font-weight:600}input,textarea{width:100%;font:15px/1.45 system-ui;border:1px solid #afc4cc;border-radius:6px;padding:9px;margin:5px 0 12px;color:inherit}textarea{resize:vertical}#preview{background:#f4f9fa}button{cursor:pointer;padding:10px 12px;margin:0 3px 6px 0;background:#e2f2f2;border:none;color:#075460;border-radius:6px;font-weight:bold}#copyAll{background:#065d6a;color:white}aside{padding:12px;background:#fff2d9;margin:14px 0}output{display:block;color:#065d6a}@media(max-width:820px){main{grid-template-columns:1fr}}#marketing select{width:100%;padding:9px;margin:5px 0 10px}#marketing button,#roundPrice{margin:6px 3px 6px 0}#marketing p{font-size:14px}#marketing [hidden]{display:none}#preview{min-height:32em}</style>
- <a href="/?mode=builds">← SpecDoc Builds</a><h1>Tech Revival advert</h1>
- <p>Save to build adds a revision to the private HedgeDoc note. Reopen this advert to edit the latest revision. Saving does not publish the listing.</p>
- <aside>Review the writing samples before sharing results. Check the price and confirm the fitted parts before sharing. Enter the delivery area and agree what support covers. <details><summary>Private test details</summary><span id="advertRunInfo">No benchmark selected.</span></details></aside>
- <main><section><h2>Seller details</h2>
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tech Revival advert · SpecDoc</title>
+ <link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
+ <style>
+ .readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
+ .advert-grid,.advert-grid .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+ .advert-grid section{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:18px;min-width:0}
+ .advert-grid h2{font-size:19px;margin:0 0 14px}
+ .advert-grid label{display:block;font-weight:600}
+ .advert-grid input:not([type=checkbox]),.advert-grid textarea,.advert-grid select{width:100%;font-weight:400;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:6px;padding:9px;margin:5px 0 12px}
+ .advert-grid textarea{resize:vertical}
+ .advert-grid button{margin:0 3px 6px 0}
+ .advert-grid #preview{min-height:32em;background:var(--canvas)}
+ #marketing{background:var(--canvas);padding:14px;border-radius:8px;margin:12px 0}
+ #marketing button,#roundPrice{margin:6px 3px 6px 0}
+ #copyAll,#saveAdvert{color:var(--accent);background:var(--accent-soft);font-weight:600}
+ .advert-notice{padding:12px;background:var(--warning-soft);color:var(--warning);margin:14px 0;border-radius:6px}
+ .advert-grid output{display:block;color:var(--muted)}
+ @media(max-width:820px){.advert-grid,.advert-grid .pair{grid-template-columns:minmax(0,1fr)}}
+ </style></head><body class="board-page">${header}
+ <main><div class="page-heading"><div><h1>Tech Revival advert</h1>
+ <p class="context">Save to build adds a revision to the private HedgeDoc note. Reopen this advert to edit the latest revision. Saving does not publish the listing.</p></div></div>
+ <aside class="advert-notice">Review the writing samples before sharing results. Check the price and confirm the fitted parts before sharing. Enter the delivery area and agree what support covers. <details><summary>Private test details</summary><span id="advertRunInfo">No benchmark selected.</span></details></aside>
+ <div class="advert-grid"><section><h2>Seller details</h2>
  <label>Advert type<select id="advertMode" data-title="${esc(service.title)}" data-description="${esc(service.description)}" style="display:block;width:100%;padding:9px;margin:6px 0 12px"><option value="pc">Computer for sale</option><option value="service">Setup and support only</option></select></label>
  <p id="saleNote">${f.livePrice&&f.missingPrices?'<strong>Incomplete build. '+esc(String(f.missingPrices))+' part(s) missing GBP prices.</strong> '+(f.price?'Using the known subtotal of £'+esc(f.price)+' including labour and overhead. Verify before sharing.':'No priced subtotal yet.'):f.livePrice&&f.price?'Live estimate from saved build allocations and current inventory, including labour and overhead.':f.liveUnavailable&&f.price?'Live estimate unavailable. Using saved target sale price. Verify before sharing.':f.price?'Price from the build’s target sale price.':'No confirmed target sale price. Enter a price or leave blank for enquiries.'} Check the parts against the latest build. Edits here leave the build unchanged.</p><label>Listing title<input id="title" value="${esc(d.title)}"></label>
  <div class="pair"><label><span id="priceLabel">${f.price?'Build price (£)':'Computer price (£)'}</span><input id="price" type="number" min="0.01" step="0.01" placeholder="Leave blank for quotes" value="${esc(f.price||'')}"></label><label>Delivery and setup area<input id="area" placeholder="Towns covered"></label></div>
@@ -231,7 +257,7 @@ module.exports.marketplace=f=>{
  <label>Discount<input type="number" id="discount" min="0" step="0.01" placeholder="0"></label>
  <label>Discount type<select id="discountUnit" style="display:block;width:100%;padding:9px;margin-top:5px"><option value="percent">Percentage (%)</option><option value="GBP">Amount (£)</option></select></label></div>
  <strong id="saleTotal" aria-live="polite"></strong> <button id="roundPrice" hidden></button><p>Only the final price appears in the listing. Changing the discount type clears the discount.</p></div>
-  <div id="marketing" style="background:#f1f6f8;padding:14px;border-radius:10px;margin:12px 0">
+  <div id="marketing">
  <h2>Marketing copy</h2>
  <div class="pair"><label>Audience<select id="audience"><option value="home">Home</option><option value="student">Students</option><option value="business">Small business</option><option value="retirement">Retirement</option></select></label>
  <label>Tone<select id="tone"><option value="friendly">Friendly</option><option value="professional">Professional</option><option value="premium">Premium</option></select></label></div>
@@ -247,8 +273,8 @@ module.exports.marketplace=f=>{
  <label>Writing benchmark for this advert<select style="display:block;width:100%;padding:9px;margin:6px 0" id="runChoice"><option value="">No benchmark</option>${options}</select></label>
  <small>Last scanned GPU: ${esc(f.gpu||'unknown')}. Newest runs first. Check the installed card before sharing. Only matching graphics cards are shown. Greyed-out runs have no eligible writing sample.</small>
  <label>Description<textarea id="description" rows="14">${esc(d.description)}</textarea></label></section>
- <section><h2>Customer preview</h2><textarea readonly aria-label="Customer preview" id="preview" rows="23"></textarea>
- <button id="copyAll">Copy listing</button><button id="copyTitle">Copy title</button><button id="copyDesc">Copy description</button><p id="revisionInfo">HedgeDoc · ${f.advertRecord?.number?'Advert Rev '+esc(f.advertRecord.number):'New advert'}</p><button id="saveAdvert" style="background:#075e73;color:white;padding:12px;font-weight:600" data-build="${esc(f.buildId)}" data-revision="${esc(f.buildRevision)}" data-record="${esc(JSON.stringify(f.advertRecord||{number:0}))}">Save to build as new revision</button> <output id="status" aria-live="polite"></output></section></main>
+ <section><h2>Customer preview</h2><small id="cardState" role="status"></small><textarea readonly aria-label="Customer preview" id="preview" rows="23"></textarea>
+ <button id="copyAll">Copy listing</button><button id="copyTitle">Copy title</button><button id="copyDesc">Copy description</button><p id="revisionInfo">HedgeDoc · ${f.advertRecord?.number?'Advert Rev '+esc(f.advertRecord.number):'New advert'}</p><button id="saveAdvert" data-build="${esc(f.buildId)}" data-revision="${esc(f.buildRevision)}" data-record="${esc(JSON.stringify(f.advertRecord||{number:0}))}">Save to build as new revision</button> <output id="status" aria-live="polite"></output></section></div></main>
  <script>(${listingEditor.toString()})()</script></html>`
 }
 

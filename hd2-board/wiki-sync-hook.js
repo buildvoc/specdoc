@@ -712,14 +712,9 @@ const injectedUi = String.raw`
 `
 
 function injectUi (html) {
-  if (typeof html !== 'string' || html.includes(UI_MARKER)) return html
-  const anchor = '<section class="issues-panel" id="llm-tasks-panel">'
-  if (html.includes(anchor)) return html.replace(anchor, injectedUi + '\n' + anchor)
-  const footer = '<p class="footer-note">'
-  if (html.includes(footer)) return html.replace(footer, injectedUi + '\n' + footer)
-  const pos = html.lastIndexOf('</body>')
-  if (pos >= 0) return html.slice(0, pos) + injectedUi + '\n' + html.slice(pos)
-  return html + '\n' + injectedUi
+  const slot = '<!-- board-wiki-sync -->'
+  if (typeof html !== 'string' || html.includes(UI_MARKER) || !html.includes(slot)) return html
+  return html.replace(slot, () => injectedUi)
 }
 
 function wrapHtmlResponse (req, res) {
@@ -789,7 +784,10 @@ http.Server.prototype.emit = function (event, ...args) {
       return true
     }
 
-    wrapHtmlResponse(req, res)
+    if (req.method === 'GET' && url?.pathname === '/' && url.searchParams &&
+        ['', 'specs', 'specifications'].includes(url.searchParams.get('mode') || '')) {
+      wrapHtmlResponse(req, res)
+    }
   }
   return originalEmit.call(this, event, ...args)
 }

@@ -783,7 +783,7 @@ function page (specs, params, sourceAt) {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(TITLE)} · Board</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
+<title>Specifications</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
 <style>.readonly-badge,.public{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}.abstract{margin:0;color:var(--muted);font-size:13px}.tag{padding:1px 5px;border-radius:4px;background:var(--lane)}.board{align-items:stretch}.col{max-width:340px}.empty{color:var(--muted);font-size:13px}.footer-note{margin-top:24px;color:var(--muted);font-size:12px}.toolbar select{min-width:160px}.refresh-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--border)}.refresh-form input{width:min(560px,55vw);padding:6px 8px}.refresh-monitor{display:flex;align-items:center;gap:8px;min-width:340px}.refresh-monitor progress{width:150px;height:12px}#refresh-status{font-size:12px;font-weight:600}#refresh-detail{font-size:12px;color:var(--muted)}#refresh-stop-button{border-color:var(--danger,#b42318);color:var(--danger,#b42318)}
 .issues-panel{
   margin:16px 0;
@@ -892,7 +892,7 @@ function page (specs, params, sourceAt) {
 .llm-task-approved{border-color:var(--success)}
 </style>
 </head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/" aria-current="page">Specifications</a><a href="/?mode=tasks">Tasks</a><a href="/?mode=inventory">Inventory</a><a href="/?mode=builds">Builds</a><a href="/?mode=benchmarks">Benchmarks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+${sharedNavbar('specs')}
 <form class="refresh-form" onsubmit="refreshSpecs(event,this)">
   <label for="refresh-path">Code path</label>
   <input id="refresh-path" name="path" type="text" value="${esc(refreshPath)}" spellcheck="false">
@@ -971,6 +971,10 @@ function page (specs, params, sourceAt) {
   <p class="context">Only <code>@llm</code> creates an LLM task. GitHub issues or milestones are created only after a human clicks Approve.</p>
   <div id="llm-task-list"><p class="empty">Loading @llm tasks…</p></div>
 </section>
+<div class="sync-tools" aria-label="GitHub sync" role="group">
+  <!-- board-source-sync -->
+  <!-- board-wiki-sync -->
+</div>
 <p class="footer-note">Specifications are generated from the selected code path and published to HedgeDoc.</p></main>
 <script>
 function formatDuration (seconds) {
@@ -1517,14 +1521,14 @@ function taskPage (tasks, params, sourceAt) {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(TITLE)} · Tasks</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
+<title>Tasks</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
 <style>
 .readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
 .board{align-items:stretch}.col{max-width:420px}.empty{color:var(--muted);font-size:13px}.toolbar select{min-width:160px}
 .task-actions{display:flex;gap:8px;align-items:center;margin-top:10px}.task-action-status{font-size:12px;color:var(--muted)}
 ${TASK_CHAT_CSS}
 </style></head><body class="board-page">
-<header class="app-header"><a class="brand" href="/">${esc(TITLE)}</a><nav class="app-nav"><a href="/">Specifications</a><a href="/?mode=tasks" aria-current="page">Tasks</a><a href="/?mode=inventory">Inventory</a><a href="/?mode=builds">Builds</a><a href="/?mode=benchmarks">Benchmarks</a></nav><div class="header-actions"><span class="readonly-badge">HedgeDoc 2</span></div></header>
+${sharedNavbar('tasks')}
 <main><div class="page-heading"><div><h1>Tasks</h1><p class="context">Markdown checkboxes stored in HedgeDoc notes</p></div></div>
 ${TASK_CHAT_HTML}
 <form class="toolbar" method="get" action="/">
@@ -1587,6 +1591,8 @@ function specdocEnginePanel(res,status,type,body){
   catch{r.textContent='Cannot verify engine on .169. Check the gateway before benchmarking.'}
   finally{b.disabled=false}}
   b.onclick=check;check()})()</script>`
+  if(String(body).includes('<div class="bar"><div><h1>Benchmarks</h1>'))return String(body).replace(/<div class="bar"><div><h1>Benchmarks<\/h1>[\s\S]*?<\/a><\/div>/,heading=>heading+box)
+  if(String(body).includes('<main>'))return String(body).replace('<main>',()=>'<main>'+box)
   if(!/<body\b/i.test(String(body)))return box+String(body)
   return String(body).replace(/<body\b[^>]*>/i,tag=>tag+box)
 }
@@ -1600,7 +1606,87 @@ function specdocMeterPanel(res,status,type,body){
   const html=String(body)
   return /<\/body>/i.test(html)?html.replace(/<\/body>/i,tag=>block+tag):html+block
 }
+function sharedNavbar (active) {
+  const pages = [
+    ['specs','Specifications'], ['tasks','Tasks'], ['inventory','Inventory'],
+    ['builds','Builds'], ['benchmarks','Benchmarks'], ['marketplace','Marketplace']
+  ]
+  return require('./tiles').navigation(pages, active)
+}
+
+// Preserve each standalone page's forms, scripts and responsive layout.
+function sharedBoardPage (html, mode) {
+  const opening = {
+    builds: /<\/head><body><nav>[^]*?<\/nav>/,
+    inventory: /<\/head><body><header>[^]*?<\/header>/,
+    benchmarks: /<header><nav>[^]*?<\/nav><\/header>/
+  }[mode]
+  if (!opening.test(html)) throw Error('Missing navigation for ' + mode)
+  const styles = `<link rel="stylesheet" href="/assets/ui.css">
+  <style>
+    .readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
+    body.board-page{max-width:none;margin:0;padding:0;background:var(--canvas);color:var(--text)}
+    .app-header .app-nav{max-width:none;margin:0;padding:0;border:0}
+    .app-header .brand,main a{color:inherit}
+    .app-header .app-nav a{text-decoration:none}
+    .app-header button{width:auto;font-weight:400}
+    .app-header .header-actions{flex-wrap:wrap;max-width:100%}
+    main h1{margin:0;font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.5px}
+    main h2,main label,main th,main legend{font-weight:600}
+    main small,main .label,main form>p,main .bar p{color:var(--muted)}
+    main :is(input:not([type=checkbox]):not([type=radio]),select,textarea,button){
+      font:inherit;background:var(--surface);color:var(--text);padding:6px 11px;
+      border:1px solid var(--border);border-radius:6px;min-height:36px;max-width:100%
+    }
+    main button:hover,main select:hover{background:var(--hover)}
+    main button.primary,main #build button[type=submit]{color:var(--accent);background:var(--accent-soft);font-weight:600}
+    main .stop,main .error{color:var(--danger)}
+    main .warn{color:var(--warning)}
+    main :is(.table,article,section,fieldset,form#build){background:var(--surface);border-color:var(--border);border-radius:8px}
+    main :is(.table,table) td,main :is(.table,table) th,main .row,#gpuTable td,#gpuTable th{border-color:var(--border)}
+    main .table td:last-child{background:var(--surface)}
+    main th,main .table th:last-child,#gpuTable th,main .chip{background:var(--lane);color:var(--text)}
+    main tr:nth-child(even),main .metric,main svg{background:var(--canvas)}
+    #gpuTable tr:hover{background:var(--hover)}
+    #gpuTable summary{color:var(--accent)}
+    main .metrics{background:var(--border);border-color:var(--border)}
+    main .complete,main .running{background:var(--success-soft);color:var(--success)}
+    main svg{width:100%;height:45px}
+    main .bar{margin-top:0}
+    main #specdoc-engine-card{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important;margin:0 0 18px!important;font:inherit!important}
+    @media(max-width:700px){.app-header .app-nav{padding-bottom:10px}main{padding:16px}}
+  </style>`
+  const start = styles + '</head><body class="board-page">' + sharedNavbar(mode)
+  if (mode === 'builds') {
+    return html.replace(opening, () => start + '<main>').replace('</body>', '</main></body>')
+  }
+  if (mode === 'benchmarks') {
+    html = html.replace('<html lang="en"><meta', '<html lang="en"><head><meta').replace('</html>', '</body></html>')
+  }
+  return html.replace(opening, () => start)
+}
+
+function marketplaceIndex ({ builds }) {
+  const rows = builds.filter(b => b.current !== false && b.id)
+    .map(b => require('./tiles').machine(b, true, esc))
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Marketplace</title><link rel="stylesheet" href="/assets/ui.css"><link rel="stylesheet" href="/assets/board.css">
+    <style>
+      .readonly-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--success-soft);color:var(--success);font-size:12px}
+    </style>
+    </head><body class="board-page">${sharedNavbar('marketplace')}<main>
+    <div class="page-heading"><div><h1>Marketplace</h1><p class="context">Choose a build to create or edit its advert.</p></div></div>
+    ${rows.length ? '<ul class="machine-grid">' + rows.join('') + '</ul>' : '<p>No current builds. <a href="/?mode=builds">Go to Builds</a></p>'}
+    </main></body></html>`
+}
+
 function send (res, status, type, body, extra = {}) {
+  if (status === 200 && typeof body === 'string' && type.startsWith('text/html') && body.includes('<header class="app-header tile-header">')) {
+    body = body.replace(/<title>(?:SpecDoc )?([^<]+?)(?: · SpecDoc)?<\/title>/, '<title>$1</title>')
+      .replace('</head>', '<link rel="stylesheet" href="/assets/tiles.css?v=2"></head>')
+      .replace('<body class="board-page">','<body class="board-page tile-page">')
+  }
   body=specdocMeterPanel(res,status,type,body)
   body=specdocEnginePanel(res,status,type,body)
   const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body)
@@ -1610,6 +1696,7 @@ function send (res, status, type, body, extra = {}) {
 
 function staticFile (res, pathname) {
   const allowed = new Map([
+    ['/assets/tiles.css', path.join(__dirname, 'assets', 'tiles.css')],
     ['/assets/ui.css', path.join(__dirname, 'assets', 'ui.css')],
     ['/assets/board.css', path.join(__dirname, 'assets', 'board.css')]
   ])
@@ -1696,14 +1783,18 @@ const server = http.createServer(async (req, res) => {
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
       if(req.method!=='GET')return send(res,405,'text/plain','GET required',headers)
       try{
+        if(!url.searchParams.get('id')){
+          const data=await sourceJson('/api/builds',Math.max(FETCH_TIMEOUT_MS,60000))
+          return send(res,200,'text/html; charset=utf-8',marketplaceIndex(data),headers)
+        }
         const data=await sourceJson('/api/marketplace?id='+encodeURIComponent(url.searchParams.get('id')||''),60000)
-        return send(res,200,'text/html; charset=utf-8',require('./builds-board').marketplace(data),headers)
+        return send(res,200,'text/html; charset=utf-8',require('./builds-board').marketplace(data,sharedNavbar('marketplace')),headers)
       }catch(e){return send(res,503,'text/plain','Draft unavailable. Check the private build and retry in a minute.',headers)}
     }
     if((url.pathname==='/'&&url.searchParams.get('mode')==='benchmarks')||url.pathname==='/api/benchmarks'){
       const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
-      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('./builds-board').benchmarkPage(),headers)
+      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',sharedBoardPage(require('./builds-board').benchmarkPage(), 'benchmarks'),headers)
       const reply=(status,data)=>send(res,status,'application/json',JSON.stringify(data),headers)
       if(url.pathname!=='/api/benchmarks'||req.method!=='POST'||!['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return reply(403,{error:'Forbidden'})
       try{
@@ -1720,7 +1811,7 @@ const server = http.createServer(async (req, res) => {
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
       const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
       if(req.method==='GET'&&url.pathname==='/'&&url.searchParams.has('edit'))return send(res,200,'text/html; charset=utf-8',require('./builds-board').editPage(await sourceJson('/api/builds?edit='+encodeURIComponent(url.searchParams.get('edit')),120000)),headers)
-      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',require('./builds-board').page(await sourceJson('/api/builds',Math.max(FETCH_TIMEOUT_MS,60000)),url.searchParams.getAll('part')),headers)
+      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',sharedBoardPage(require('./builds-board').page(await sourceJson('/api/builds',Math.max(FETCH_TIMEOUT_MS,60000)),url.searchParams.getAll('part')), 'builds'),headers)
       if(req.method==='POST'&&['/api/builds/create','/api/builds/edit'].includes(url.pathname)){
         if(req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(res,403,'application/json',JSON.stringify({error:'Origin mismatch'}),headers)
         if(!String(req.headers['content-type']).startsWith('application/json'))return send(res,415,'application/json',JSON.stringify({error:'JSON required'}),headers)
@@ -1814,7 +1905,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET') return send(res, 405, 'text/plain', 'Method not allowed')
       if (!inventory.authorized(req)) return send(res, 401, 'text/plain', 'Inventory login required', {'www-authenticate':'Basic realm="SpecDoc Inventory"','cache-control':'no-store'})
       const data = await sourceJson('/api/inventory', Math.max(FETCH_TIMEOUT_MS, 60000))
-      return send(res, 200, 'text/html; charset=utf-8', inventory.page(data,url.searchParams), {'cache-control':'no-store','referrer-policy':'no-referrer'})
+      return send(res, 200, 'text/html; charset=utf-8', sharedBoardPage(inventory.page(data,url.searchParams), 'inventory'), {'cache-control':'no-store','referrer-policy':'no-referrer'})
     }
     if (await specdocTaskChatHandler(req, res, url)) return
 

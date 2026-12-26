@@ -540,7 +540,7 @@ async function suggestIntro(ctx,input){
  if(c?.finish_reason==='length'||!intro||intro.length>480||/[<>£$\d]|https?:|guarantee|warranty|subscription|free of charge/i.test(intro))throw Error('No usable suggestion. Try again.')
  return {intro}
 }
-function validateAdvert(x){
+function validateAdvert(x,readingHistory=false){
  const m=marketingSettings(x?.marketing)
  if(x?.mode==='service'&&(m.subscription||m.warranty||m.accessories))throw Error('Check service details')
  const limits={mode:8,title:240,description:8000,area:240,included:1200,price:16,discount:16,discountUnit:8,runChoice:1200,preview:12000}
@@ -553,8 +553,12 @@ function validateAdvert(x){
  const cut=x.discountUnit==='GBP'?amt:Math.round(base*amt/10000)
  if((x.price&&base<1)||(amt&&cut>=base)||(x.mode==='service'&&amt))throw Error('Check advert price and discount')
  const label=base?(x.mode==='pc'?'Price £':'Service fee £')+((base-cut)/100).toFixed(2):x.mode==='pc'?'Message for a price.':''
- const expected=[x.title.trim(),label,x.description.trim(),m.subscription?'No monthly subscription is needed for the supplied local AI.':'',m.accessories?'Accessories included – '+m.accessories:'',m.warranty?'Warranty – '+m.warranty:'',x.runChoice.trim(),x.included.trim(),'Delivery and setup only'+(x.area.trim()?' in '+x.area.trim():'')+'. No collection.'].filter(Boolean).join('\n\n')
- if(x.preview!==expected)throw Error('Advert preview changed. Review before saving.')
+ const details=[x.description.trim(),m.subscription?'No monthly subscription is needed for the supplied local AI.':'',m.accessories?'Accessories included – '+m.accessories:'',m.warranty?'Warranty – '+m.warranty:'']
+ const tail=[x.included.trim(),'Delivery and setup only'+(x.area.trim()?' in '+x.area.trim():'')+'. No collection.']
+ const join=parts=>parts.filter(Boolean).join('\n\n')
+ const expected=join([x.title.trim(),label,x.runChoice.trim(),...details,...tail])
+ const legacy=readingHistory&&join([x.title.trim(),label,...details,x.runChoice.trim(),...tail])
+ if(x.preview!==expected&&x.preview!==legacy)throw Error('Advert preview changed. Review before saving.')
  return {...Object.fromEntries(Object.keys(limits).map(k=>[k,x[k]])),marketing:m}
 }
 function advertRecord(s){
@@ -564,7 +568,7 @@ function advertRecord(s){
  if(!m)throw Error('Check saved advert metadata')
  const rec=JSON.parse(Buffer.from(m[1],'base64').toString('utf8'))
  if(rec.number!==marks.length)throw Error('Check advert revision history')
- return {number:rec.number,wasLive:!!rec.wasLive,draft:validateAdvert(rec.draft)}
+ return {number:rec.number,wasLive:!!rec.wasLive,draft:validateAdvert(rec.draft,true)}
 }
 async function writeAdvert(ctx,id,before,input,cookie){
  if(Object.keys(input).some(k=>!['id','revision','advert'].includes(k)))throw Error('Invalid advert request')
@@ -594,12 +598,16 @@ module.exports.marketplace=async(ctx,id)=>{
  const s=await readBuild(ctx,id)
  if(/^current:[ \t]*false\b/im.test(front(s)?.[1]||''))throw Error('Archived')
  const result={...advertHistory(s),buildId:id,buildRevision:revision(s),advertRecord:advertRecord(s)}
- // SpecDoc model scores v3
+ // Keep the original timing available to resolve older saved choices.
  await require('./advert-models').attach(ctx,result)
  for(const row of result.choices){
-  if(!row.verified||!row.usable||!row.card)continue
+  if(!row.verified||!row.usable)continue
   const timing=publicTiming(row)
-  if(timing)row.cardTiming=timing+' '+row.card
+  if(!timing)continue
+  row.timing=timing
+  const model=row.config.split(' with ').pop()
+  const fallback=/^Gemma 4 \d+B$/.test(model)?'Tested with '+model+'.':''
+  row.cardTiming=[timing,row.card||fallback].filter(Boolean).join(' ')
  }
  const currency=scalar(front(s)?.[1]||'','currency')
  if(!/^## Allocated Inventory[ \t]*\r?$/m.test(s)||currency&&currency!=='GBP')return result

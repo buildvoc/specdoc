@@ -39,7 +39,7 @@ async function attach(ctx,facts){
   for(const id of ids){
    let note
    try{note=await ctx.hdFetchJson('/api/v2/notes/'+encodeURIComponent(id))}
-   catch(e){if(seeds.includes(id)&&/\b404\b/.test(e.message))continue;throw e}
+   catch(e){if(e.statusCode===404||/\b404\b/.test(e.message))continue;throw e}
    const card=parse(note?.content)
    if(card)cards.set(note.metadata?.id||ctx.primaryAlias(note.metadata||{})||id,card)
   }

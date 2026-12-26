@@ -1,0 +1,173 @@
+/* Loaded after the standalone page styles. Keep the specification board independent. */
+body.tile-page {
+  --canvas:light-dark(#f4f6fa,#10151f); --surface:light-dark(#fff,#192130);
+  --text:light-dark(#19283e,#edf2fa); --muted:light-dark(#52657c,#afbed2);
+  --border:light-dark(#dce3ed,#344255); --lane:light-dark(#eaf0f7,#222e41);
+  --hover:light-dark(#edf4ff,#263c59); --accent:light-dark(#2255bc,#a6c9ff);
+  --accent-soft:light-dark(#e7f0ff,#213c62); --primary:light-dark(#204fb0,#305eba);
+  --shadow:0 2px 4px #17294608,0 5px 18px #17294604;
+  --gap:clamp(14px,2.2vw,32px); --radius:14px;
+  background:var(--canvas);color:var(--text);font:15px/1.5 "Source Sans Pro",Helvetica,Arial,sans-serif;
+}
+.tile-page .tile-header {
+  display:flex;align-items:center;justify-content:space-between;gap:12px 22px;
+  padding:16px var(--gap);background:var(--surface);border-bottom:1px solid var(--border)
+}
+.tile-page .tile-header .app-nav {
+  order:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));flex:1 1 730px;
+  max-width:none;min-width:0;gap:8px;padding:0
+}
+.tile-page .tile-header .header-actions {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 0 auto;max-width:100%}
+.tile-page .tile-header .header-actions:empty {display:none}
+.tile-page .tile-header .app-nav a {
+  background:var(--canvas);border:1px solid transparent;border-radius:12px;display:flex;
+  justify-content:center;align-items:center;gap:8px;color:var(--text);font-size:14px;
+  font-weight:600;line-height:1.2;min-height:58px;padding:8px 4px;text-decoration:none
+}
+.tile-specs {--ink:light-dark(#465777,#c3d0e8)}
+.tile-tasks {--ink:light-dark(#6c43bd,#cdb3ff)}
+.tile-inventory {--ink:light-dark(#007867,#75dfc5)}
+.tile-builds {--ink:light-dark(#245fc4,#99c5ff)}
+.tile-benchmarks {--ink:light-dark(#aa5410,#ffc58d)}
+.tile-marketplace {--ink:light-dark(#b43168,#ffafd3)}
+.tile-header nav a span,.machine-icon {
+  display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;flex:none;
+  color:var(--ink,var(--accent));background:color-mix(in srgb,currentColor 12%,transparent)
+}
+.tile-page svg.tile-icon {width:19px;height:19px;display:block;background:none}
+.tile-page .tile-header nav a:hover {border-color:var(--ink);background:var(--surface)}
+.tile-page .tile-header nav a[aria-current="page"] {
+  background:color-mix(in srgb,var(--ink) 9%,var(--surface));color:var(--ink);
+  border-color:color-mix(in srgb,var(--ink) 45%,var(--surface))
+}
+.tile-page .tile-header nav a[aria-current] span {background:var(--ink);color:var(--surface)}
+.tile-page main {max-width:1600px;margin:0 auto;padding:var(--gap);min-width:0}
+.tile-page main h1 {font-size:clamp(25px,2.4vw,32px);font-weight:600;letter-spacing:-.65px;line-height:1.18;margin:0}
+.tile-page main h2 {font-size:20px;letter-spacing:-.25px}
+.tile-page main .context,.tile-page .bar p {color:var(--muted);margin:5px 0 0}
+.tile-page main .page-heading,.tile-page main .bar {margin:0 0 20px}
+.tile-page main :is(section,article,.table,.col,.task-chat,form#build,.metrics,.advert-notice) {
+  background:var(--surface);box-shadow:var(--shadow);border:1px solid var(--border);border-radius:var(--radius);min-width:0
+}
+.tile-page main .task-chat {max-width:none;padding:20px}
+.tile-page main .col {background:var(--lane)}
+.tile-page main .task-chat textarea {border-radius:9px;padding:10px 12px;color:var(--text);background:var(--canvas);border:1px solid var(--border);font:inherit}
+.tile-page main :is(.toolbar,form:not([id]):not(.task-action)) {margin:16px 0;gap:10px;flex-wrap:wrap}
+.tile-page main :is(button,.button,input,select,textarea) {border-radius:8px;font-family:inherit}
+.tile-page main button:not(:disabled):hover {border-color:var(--accent)}
+.tile-page main :is(#build button[type=submit],#task-chat-form button,button.primary,#copyAll,#saveAdvert) {
+  background:var(--primary);border-color:transparent;color:#fff;font-weight:600
+}
+.tile-page main #required-parts {padding:16px;margin:20px 0}
+.tile-page main #required-parts h2 {margin-top:0}
+.tile-page main .table {overflow:auto}
+.tile-page main table {font-size:14px;font-variant-numeric:tabular-nums}
+.tile-page main table th {background:var(--lane);color:var(--muted);font-size:13px;font-weight:600}
+.tile-page main table tbody tr:hover td {background:var(--hover)}
+.tile-page main #specdoc-engine-card {border-radius:var(--radius)!important;padding:16px!important}
+.tile-page main #sd-meters {margin:0 0 18px;border-radius:var(--radius);font:inherit;background:#15314a;color:#fff}
+.tile-page main #sd-meters button {color:#fff;background:transparent}
+.tile-page main .pair {gap:16px}
+.tile-page main .metric {background:var(--canvas)}
+.tile-page main .metrics {background:var(--border)}
+.tile-page main .advert-notice {padding:14px 18px;color:var(--text)}
+.tile-page main section[aria-label="Build list"] {border:none;background:none;box-shadow:none;padding:0;margin-bottom:24px}
+#show-archived:not(:checked) ~ .machine-grid .archived {display:none}
+.tile-page main .machine-grid {
+  list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr));padding:0;
+  margin:14px 0 24px;gap:16px
+}
+.tile-page main .machine-grid > li {min-width:0}
+.tile-page main .machine {
+  padding:18px;display:flex;flex-direction:column;align-items:stretch;gap:14px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow);color:var(--text);text-decoration:none;overflow-wrap:anywhere;height:100%
+}
+.tile-page main .machine:hover,.tile-page main .machine:focus-within {border-color:var(--accent);box-shadow:0 6px 20px #143b7612}
+.machine > a {display:block;text-decoration:none}
+.machine-icon {width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
+.machine-name {display:block;font-size:18px;font-weight:600;line-height:1.25;letter-spacing:-.2px}
+.machine > a .machine-name {margin:14px 0 5px}
+.machine > a:hover .machine-name {text-decoration:underline}
+.machine-id {font-size:12px;letter-spacing:.35px;text-transform:uppercase;color:var(--muted)}
+.machine-actions,.machine-link {margin-top:auto;border-top:1px solid var(--border);padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.machine-actions a,.machine-link {color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.machine-actions a:hover {text-decoration:underline}
+.tile-page main .machine-actions svg,.tile-page main .machine-link svg {width:16px;height:16px}
+@media(max-width:1100px){
+  .tile-page .tile-header .app-nav {flex-basis:100%}
+  .tile-page .tile-header .app-nav a {flex-direction:column;font-size:13px;gap:5px}
+}
+@media(max-width:700px){
+  .tile-page .tile-header .app-nav {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .tile-page .tile-header .header-actions {margin:0}
+  .tile-page .tile-header .app-nav a {font-size:12px}
+  .tile-page main .pair {grid-template-columns:minmax(0,1fr)}
+}
+@media print {
+  .tile-page .tile-header .header-actions {display:none}
+  .tile-page main .machine-grid {grid-template-columns:1fr 1fr}
+  .tile-page main .machine {break-inside:avoid;box-shadow:none}
+}
+
+/* Shared navigation and board controls */
+.tile-page .tile-header {padding-block:12px;gap:10px 18px}
+.tile-page .tile-header .app-nav {flex-basis:100%;grid-template-columns:repeat(6,minmax(0,1fr))}
+.tile-page .tile-header .app-nav a {min-height:54px;gap:9px;border-color:var(--border);font-size:15px;transition:background .15s,border-color .15s}
+.tile-page .tile-header .app-nav a[aria-current] {box-shadow:inset 0 -3px var(--ink)}
+.tile-page .tile-header .app-nav a:focus-visible {outline:3px solid var(--ink);outline-offset:2px}
+.tile-page .header-actions {gap:8px}
+.tile-page .header-actions button {font:600 13px/1.3 "Source Sans Pro",sans-serif;border-radius:8px;min-height:32px}
+.tile-page .refresh-form,.tile-page main .toolbar {
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 16px;
+  border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)
+}
+.tile-page .refresh-form {margin:var(--gap) auto 0;width:calc(100% - 2 * var(--gap));max-width:calc(1600px - 2 * var(--gap))}
+.tile-page .refresh-form label {font-weight:600}
+.tile-page #refresh-path {flex:1 1 240px;min-width:0}
+.tile-page .refresh-monitor {display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.tile-page .refresh-monitor progress {max-width:100%;accent-color:var(--accent)}
+.tile-page :is(.refresh-form,.toolbar,.issues-panel) :is(input:not([type=checkbox]),select) {
+  background:var(--canvas);color:var(--text);border:1px solid var(--border);border-radius:8px;
+  padding:7px 10px;min-height:36px;min-width:0;font:inherit
+}
+.tile-page main .toolbar .search {flex:1 1 230px}
+.tile-page main .toolbar .search input {width:100%}
+.tile-page main .toolbar label {display:flex;align-items:center;gap:8px}
+.tile-page main .toolbar select {max-width:260px}
+.tile-page main .toolbar button,.tile-page #refresh-button {background:var(--primary);border-color:transparent;color:white;font-weight:600}
+.tile-page main .board-summary {font-size:13px;color:var(--muted);margin:14px 0}
+.tile-page main .board {display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));align-items:start;gap:14px}
+.tile-page main .board:has(> .col:nth-child(2):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.tile-page main .board .col {max-width:none;min-width:0;background:var(--lane);padding:10px;border-radius:14px;box-shadow:none}
+.tile-page main .col h2 {display:flex;align-items:center;gap:8px;font-size:15px;letter-spacing:0;margin:4px 4px 14px}
+.tile-page .col .count {margin-left:auto;background:var(--surface);border-radius:20px;min-width:26px;padding:2px 8px;text-align:center;font-size:13px}
+.tile-page main .col .card {padding:14px;border-radius:10px;gap:10px;transition:border-color .15s}
+.tile-page main .col .card:hover {border-color:var(--accent)}
+.tile-page main .col .card h3 {font-size:16px;line-height:1.35}
+.tile-page .col .empty {text-align:center;padding:20px 4px;color:var(--muted)}
+.tile-page main .issues-panel {padding:18px;margin:18px 0;border-radius:var(--radius)}
+.tile-page .issues-heading {flex-wrap:wrap}
+.tile-page .sync-tools {display:grid;gap:16px;margin-block:20px}
+.tile-page .sync-tools .issues-panel {margin:0;min-width:0}
+.tile-page .sync-tools .issues-panel h2 {display:flex;align-items:center;gap:10px;font-size:19px}
+.tile-page .sync-tools h2:before {content:"";display:block;width:5px;height:21px;border-radius:5px;background:var(--accent)}
+.tile-page .sync-tools #wiki-sync-panel h2:before {background:var(--success)}
+.tile-page .sync-tools .context {display:block;margin:6px 0 16px;font-size:14px;color:var(--muted);max-width:95ch}
+.tile-page .sync-tools :is(#repo-sync-panel,#wiki-sync-panel) :is(.repo-sync-grid,.wiki-sync-grid) {grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:12px}
+.tile-page .sync-tools label {min-width:0}
+.tile-page .sync-tools :is(input,select) {width:100%}
+.tile-page .sync-tools button {min-height:38px}
+.tile-page .sync-tools [id$="-results"] {overflow-wrap:anywhere}
+@media(max-width:900px){
+  .tile-page .tile-header .app-nav a {font-size:13px;gap:5px}
+  .tile-page main .board,.tile-page main .board:has(> .col:nth-child(2):last-child) {grid-template-columns:1fr}
+  .tile-page main .toolbar label {flex:1 1 190px}
+  .tile-page main .toolbar label select {flex:1;max-width:100%}
+}
+@media(max-width:700px){
+  .tile-page .tile-header .app-nav {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tile-page .tile-header .app-nav a {font-size:12px}
+  .tile-page .refresh-form,.tile-page main .toolbar,.tile-page main .issues-panel {padding:12px}
+  .tile-page .refresh-monitor {width:100%}
+}
