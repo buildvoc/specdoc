@@ -1,0 +1,159 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build A · Liphook website</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui;background:#e8eff1;color:#092d3c}
+main{margin:auto;max-width:1680px}#presentation{height:calc(100dvh - 102px);min-height:420px;display:flex;flex-direction:column;background:white}
+header,footer,nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:14px 22px}
+header{background:#082b3d;color:white;font-size:18px}header strong{margin-right:auto}header b{color:#a9efac}
+footer{background:#e0f3ec;font-weight:600}#progress{margin-right:auto}
+iframe{border:0;background:white;flex:1;width:100%;min-height:0}
+#wait{flex:1;display:grid;align-content:center;justify-items:center;padding:20px;text-align:center;background:#f6faf9}
+h1{font-size:clamp(26px,4vw,58px);margin:15px 0}#wait p{max-width:680px;line-height:1.55}
+[hidden]{display:none!important}a,button{font:600 14px system-ui;text-decoration:none;color:#093342;background:white;border:1px solid #b6c5c9;padding:9px 14px;border-radius:7px;cursor:pointer}
+a{background:#086c56;color:white}nav{gap:8px;padding:9px 14px}#status{margin-right:auto;font-size:13px}
+aside{background:white;padding:16px}textarea{display:block;width:100%;font:inherit;min-height:160px;margin-top:10px}
+</style></head><body><main>
+<div id="presentation">
+<header><strong>HAMPSHIRE TECH REVIVAL</strong><span>Build A · Liphook website</span><b id="clock">Connecting</b></header>
+<div id="wait"><b>LOCAL AI WEBSITE BENCHMARK</b><h1>Cedar Street Bikes</h1>
+<p>Build a mobile-friendly repair shop website for Liphook with an instant quote and a demo booking calendar.</p>
+<strong id="phase">Waiting for the first HTML…</strong></div>
+<iframe id="preview" sandbox="" referrerpolicy="no-referrer" title="Generated website" hidden></iframe>
+<footer><span id="progress">Starting</span><span id="model"></span></footer>
+</div>
+<nav><span id="status">Connecting…</span><button id="full">Full screen</button><button id="stop" hidden>Stop recording</button>
+<a id="save" hidden>Save video</a><a id="open" hidden target="_blank" rel="noopener noreferrer">Open finished website ↗</a></nav>
+<aside id="post" hidden><button id="copy">Copy Facebook caption</button><textarea id="caption" readonly></textarea></aside>
+</main><script>
+'use strict'
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),run=params.get('showcase')
+const api='/api/pocketflow-lab?',ctxCanvas=document.createElement('canvas')
+ctxCanvas.width=1440;ctxCanvas.height=810
+const ctx=ctxCanvas.getContext('2d')
+let html='',started=false,done=false,recording,failed=false,frame=null,lastMarkup='',count=0
+const parts=[]
+function draw(){
+ const c=ctx
+ c.fillStyle='#fff';c.fillRect(0,0,1440,810)
+ if(frame)c.drawImage(frame,0,76,1440,670)
+ else{
+   c.fillStyle='#082b3d';c.font='bold 60px system-ui';c.fillText('Cedar Street Bikes',80,335)
+   c.font='32px system-ui';c.fillText('Liphook · Repair quotes and demo bookings',80,408)
+   c.font='24px system-ui';c.fillText($('phase').textContent,80,495)
+ }
+ c.fillStyle='#082b3d';c.fillRect(0,0,1440,76)
+ c.font='bold 26px system-ui';c.fillStyle='white';c.fillText('HAMPSHIRE TECH REVIVAL',34,49)
+ c.fillText('Build A · Liphook website',610,49,460)
+ c.fillStyle='#a9efac';c.fillText($('clock').textContent,1110,49,300)
+ c.fillStyle='#e0f3ec';c.fillRect(0,746,1440,64)
+ c.fillStyle='#092d3c';c.font='bold 23px system-ui'
+ c.fillText($('progress').textContent,36,787,900);c.fillText($('model').textContent,1010,787,386)
+}
+function fallback(){
+ failed=true
+ if(recording?.state==='recording')recording.stop()
+ $('stop').hidden=true
+ $('status').textContent='Automatic video unavailable. Use a screen recorder for this window.'
+}
+function begin(){
+ try{
+   const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+   if(!type)throw Error()
+   const stream=ctxCanvas.captureStream(10)
+   recording=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:3500000})
+   recording.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
+   recording.onerror=fallback
+   recording.onstop=()=>{
+     stream.getTracks().forEach(t=>t.stop())
+     $('stop').hidden=true
+     if(failed||!parts.length||!frame){fallback();return}
+     $('save').href=URL.createObjectURL(new Blob(parts,{type}))
+     $('save').download='Build-A-Liphook-'+run+(type.includes('mp4')?'.mp4':'.webm')
+     $('save').hidden=false
+     $('status').textContent='Silent preview recording ready. Review before sharing.'
+   }
+   recording.start(1000)
+   $('stop').hidden=false
+   $('status').textContent='Recording static website previews · keep window visible'
+ }catch{fallback()}
+}
+function preview(){
+ // Parse inertly. Neither the parent nor the live frame executes generated code.
+ const t=document.createElement('template')
+ t.innerHTML=html
+ for(const e of t.content.querySelectorAll('script,base,meta,link,iframe,frame,object,embed,template,title,video,audio,source,foreignObject,animate,set'))e.remove()
+ for(const e of t.content.querySelectorAll('*')){
+   for(const a of [...e.attributes]){
+     if(/^on|^(srcdoc|action|formaction|target|srcset|ping)$/i.test(a.name)||
+       (/^(src|href|xlink:href)$/i.test(a.name)&&!/^#|^data:image\/(png|gif|webp|jpeg);/i.test(a.value)))e.removeAttribute(a.name)
+   }
+ }
+ const css='*{animation:none!important;transition:none!important}html,body{margin:0}body{pointer-events:none}'
+ if(!t.content.querySelector('main,header,div,nav,h1,section,svg,p,button')&&!t.content.textContent.trim())return
+ const markup=t.innerHTML
+ if(markup===lastMarkup)return
+ lastMarkup=markup
+ $('preview').srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; form-action \'none\'; base-uri \'none\'"><meta name="viewport" content="width=device-width"><style>'+css+'</style>'+markup
+ $('wait').hidden=true;$('preview').hidden=false
+ if(recording?.state!=='recording'||failed)return
+ const n=++count
+ const xml=new XMLSerializer().serializeToString(t.content)
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="670"><foreignObject width="100%" height="100%"><html xmlns="http://www.w3.org/1999/xhtml"><head><style>'+css+'</style></head><body>'+xml+'</body></html></foreignObject></svg>'
+ const img=new Image()
+ img.onload=()=>{
+   if(n!==count||failed)return
+   try{
+     const test=document.createElement('canvas').getContext('2d')
+     test.drawImage(img,0,0);test.getImageData(0,0,1,1)
+     frame=img;draw()
+   }catch{fallback()}
+ }
+ img.onerror=()=>{if(n===count&&done)fallback()}
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)
+}
+$('full').onclick=()=>$('presentation').requestFullscreen?.()
+$('stop').onclick=()=>{if(recording?.state==='recording')recording.stop()}
+$('copy').onclick=async()=>{
+ const f=$('caption');f.select()
+ try{if(navigator.clipboard)await navigator.clipboard.writeText(f.value);else if(!document.execCommand('copy'))throw Error()
+ $('copy').textContent='Copied'}catch{$('copy').textContent='Press Ctrl+C'}
+}
+async function poll(){
+ try{
+   const res=await fetch(api+'buildLive='+encodeURIComponent(run)+'&offset='+html.length,{cache:'no-store'})
+   if(res.status===404){$('status').textContent='Run unavailable';return}
+   if(!res.ok)throw Error()
+   const d=await res.json()
+   done=d.status!=='running'
+   if(!started){
+     started=true;$('status').textContent='Live draft · scripts run only in the finished demo'
+     if(!done&&params.get('record')==='1')begin()
+   }
+   html=(d.reset?'':html)+d.html
+   $('model').textContent=d.model
+   $('clock').textContent=(d.ready?'BUILT IN ':done?d.status.toUpperCase()+' ':'LIVE · ')+d.seconds.toFixed(1)+' s'
+   const hasBody=/<body\b[^>]*>/i.test(html)
+   $('phase').textContent=!html?'Waiting for the first HTML…':!hasBody?'Creating the layout and styles…':'Building the page…'
+   $('progress').textContent=d.ready?'Website complete · demo bookings'+(d.rate?' · '+d.rate.toFixed(1)+' output tokens/s':''):done?'Generation '+d.status:html.length.toLocaleString()+' HTML characters · '+(hasBody?'Rendering the website':'Preparing the website')
+   if(hasBody&&d.html)preview()
+   draw()
+   if(done){
+     if(d.ready){
+       $('open').href=api+'preview='+encodeURIComponent(run);$('open').hidden=false
+       $('caption').value=d.caption;$('post').hidden=false
+       const f=$('preview')
+       f.setAttribute('sandbox','allow-scripts');f.src=api+'frame='+encodeURIComponent(run);f.removeAttribute('srcdoc')
+       $('wait').hidden=true;f.hidden=false
+       if(!recording&&!failed)$('status').textContent='Interactive demo · use fictional details'
+     }else $('status').textContent='See Benchmarks for details'
+     if(recording?.state==='recording'){
+       const hold=setInterval(draw,250)
+       setTimeout(()=>{clearInterval(hold);if(recording.state==='recording')recording.stop()},3500)
+     }
+     return
+   }
+ }catch{$('status').textContent='Reconnecting to the board…'}
+ setTimeout(poll,600)
+}
+poll()
+</script></body></html>

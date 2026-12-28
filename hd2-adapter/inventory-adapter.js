@@ -46,6 +46,7 @@ async function load({includeRequired=false,includeSerial=false,hdFetchJson,prima
     if(item) items.push(discoveryIdentity ? {...item,...item[identity],...(nvmeCompare?{nvmePerf:item[perfKey]}:{})} : includeSerial ? {...item,serialNumber:item[identity]?.serialNumber||""} : item)
   }catch(error){
     if (error.statusCode === 429) throw error
+    console.error("[INVENTORY FAILED]", primaryAlias(n), n.title, error.statusCode, error.message)
     failed++
   }}))
   return {...extras,items:items.sort((a,b)=>a.inventoryId.localeCompare(b.inventoryId)),failed,at:new Date().toISOString()}

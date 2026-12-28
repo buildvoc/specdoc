@@ -1,0 +1,132 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build A · Hampshire Tech Revival</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9eff2;color:#102f40;font:16px/1.5 system-ui}main{max-width:1440px;margin:auto}canvas{width:100%;display:block;background:#fff}
+nav,aside{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 20px}nav{background:#fff;border-top:1px solid #ddd}
+button,a{background:#fff;border:1px solid #bccdd1;border-radius:8px;color:inherit;padding:9px 14px;text-decoration:none;font:600 14px system-ui;cursor:pointer}
+a,#record{background:#076850;color:white;border-color:#076850}button:disabled{opacity:.5}#state{margin-right:auto}small{display:block;margin:12px 20px}
+textarea{font:inherit;width:100%;border:1px solid #bccdd1;padding:10px;border-radius:8px}
+[hidden]{display:none!important}
+</style></head><body>
+<main><canvas id="stage" width="1440" height="810" aria-label="Build A live project documentation"></canvas>
+<nav><span id="state" role="status">Connecting…</span><button id="record" disabled>Record</button><a id="video" hidden>Save video</a><button id="picture">Save image</button><button id="expand">Full screen</button></nav>
+<aside hidden id="post"><strong>Facebook caption</strong><button id="copy">Copy caption</button><textarea id="caption" readonly rows="4"></textarea></aside>
+<small>Only the presentation is recorded, without audio. Keep this window visible. Save the video before closing. Review generated text for accuracy and private information before sharing.</small></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),canvas=$('stage'),c=canvas.getContext('2d')
+const params=new URLSearchParams(location.search),run=params.get('showcase')
+const navy='#082b3d',green='#057354',mint='#a9efac',slate='#486171'
+let data,rec,parts=[],began=false,done=false,videoURL,online=true
+function box(x,y,w,h,fill,r=0){
+ c.fillStyle=fill;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()
+}
+function label(t,x,y,size,color=navy,weight=500,max=1230){
+ c.fillStyle=color;c.font=weight+' '+size+'px system-ui, sans-serif';c.fillText(t,x,y,max)
+}
+function time(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
+function lines(text){
+ const all=[]
+ for(let raw of text.split('\n')){
+   if(!raw.trim()||raw.startsWith('```'))continue
+   const heading=/^#{1,5} /.test(raw)
+   raw=raw.replace(/^#+ +/,'').replace(/\*\*|`/g,'').replace(/^\s*[-*] /,'• ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+   c.font=(heading?'700 28px':'500 25px')+' system-ui'
+   let wordline=''
+   for(const w of raw.split(/\s+/)){
+     if(wordline && c.measureText(wordline+' '+w).width>820){all.push([wordline,heading]);wordline=''}
+     wordline+=(wordline?' ':'')+w
+   }
+   if(wordline)all.push([wordline,heading])
+ }
+ return all.slice(-8)
+}
+function draw(){
+ const d=data
+ box(0,0,1440,810,'#f4f8f7');box(0,0,1440,102,navy)
+ box(48,27,48,48,mint,13);label('↻',55,64,38,navy,800)
+ label('HAMPSHIRE TECH REVIVAL',114,63,29,'#fff',750)
+ if(!d){label('Preparing Build A…',56,212,54);return}
+ const live=d.status==='running',ok=d.status==='complete'
+ label(!online?'RECONNECTING':live?'●  LIVE':ok?'✓  COMPLETE':d.status.toUpperCase(),1155,64,26,mint,750,235)
+ label('Build A',48,192,71,navy,820)
+ label('Local AI  /  PocketFlow',52,238,29,green,700)
+ label(d.project,524,184,54,navy,750,850)
+ label(d.model+'   ·   '+(d.sample?'Project sample':'Selected source files'),526,234,26,slate,550,850)
+ box(48,278,344,418,navy,24)
+ const metrics=[['ELAPSED',time(d.seconds)],['SOURCE FILES',String(d.files??'—')],['MODEL REPLIES',String(d.calls)],['OUTPUT TOKENS / S',d.rate?d.rate.toFixed(1):'—']]
+ metrics.forEach(([name,value],i)=>{
+    label(name,78,321+i*99,19,'#b8d2d6',650)
+    label(value,78,376+i*99,47,i===0?mint:'#fff',750,272)
+ })
+ box(415,278,977,418,'#fff',24)
+ label(ok?'Specification complete':live?d.stage:'Benchmark '+d.status,452,343,36,green,750,894)
+ box(454,366,888,2,'#dfebe5')
+ if(ok){
+    label(d.chapters+' chapters + index',453,466,62,navy,800,883)
+    label('Created in '+time(d.seconds)+' on Build A',455,540,40,green,700,886)
+    label('All chapter links checked',456,619,29,slate,600)
+ }else if(live){
+    const rows=lines(d.text||'')
+    if(rows.length)rows.forEach(([t,h],i)=>label(t,454,412+36*i,h?28:25,h?green:navy,h?700:500,870))
+    else{
+      label(d.mode==='buffered'?'Waiting for the full response…':'Waiting for model output…',456,479,34,slate,550)
+      if(d.total)label((d.chapter||0)+' of '+d.total+' chapters started',456,546,29,green,650)
+    }
+ }else label('See Benchmarks for details.',455,470,32,slate)
+ label('Giving Old Tech New Life',50,764,31,green,740)
+ label('Output speed includes prompt processing',798,762,23,slate,500,585)
+}
+function record(){
+ if(rec?.state==='recording'){rec.stop();return}
+ try{
+    const type=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+    if(!type)throw Error()
+    const stream=canvas.captureStream(10)
+    rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:2500000})
+    parts=[]
+    rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)}
+    rec.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop())
+      if(!parts.length){$('state').textContent='No recording available. Save the image instead.';return}
+      if(videoURL)URL.revokeObjectURL(videoURL)
+      videoURL=URL.createObjectURL(new Blob(parts,{type}))
+      $('video').href=videoURL;$('video').download='Build-A-PocketFlow-'+run+(type.includes('mp4')?'.mp4':'.webm')
+      $('video').hidden=false;$('state').textContent='Recording ready · save before closing'
+      $('record').textContent='Record';$('record').disabled=done
+    }
+    rec.start(1000);$('state').textContent='Recording presentation';$('record').textContent='Stop recording'
+ }catch{$('state').textContent='Video recording unavailable. Use Save image.';$('record').disabled=true}
+}
+$('record').onclick=record
+$('picture').onclick=()=>{const a=document.createElement('a');a.href=canvas.toDataURL();a.download='Build-A-PocketFlow-'+run+'.png';a.click()}
+$('expand').onclick=()=>canvas.requestFullscreen?.()
+$('copy').onclick=async()=>{
+ const f=$('caption');f.select()
+ try{if(navigator.clipboard)await navigator.clipboard.writeText(f.value);else if(!document.execCommand('copy'))throw Error()
+ $('copy').textContent='Copied'}catch{$('copy').textContent='Press Ctrl+C'}
+}
+async function poll(){
+ try{
+   const r=await fetch('/api/pocketflow-lab?buildLive='+encodeURIComponent(run),{cache:'no-store'})
+   if(!r.ok)throw Error()
+   data=await r.json();online=true;draw()
+   if(data.status!=='running'){
+     done=true;$('record').disabled=true
+     $('state').textContent='Benchmark '+data.status
+     if(data.caption){$('caption').value=data.caption;$('post').hidden=false}
+     if(rec?.state==='recording'){
+       const hold=setInterval(draw,250)
+       setTimeout(()=>{clearInterval(hold);if(rec.state==='recording')rec.stop()},3000)
+     }
+     return
+   }
+   if(!began){
+     began=true;$('state').textContent='Live presentation';$('record').disabled=false
+     if(params.get('record')==='1')record()
+   }
+ }catch{online=false;draw();$('state').textContent='Connection lost · retrying'}
+ setTimeout(poll,online?350:2500)
+}
+draw();poll()
+</script></body></html>

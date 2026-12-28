@@ -428,6 +428,48 @@ async function readJsonBody (req) {
   return raw ? JSON.parse(raw) : {}
 }
 
+async function targetRepo (req, res) {
+  res.setHeader('cache-control', 'no-store')
+  if (req.method !== 'POST' || req.headers['x-specdoc-target'] !== '1' ||
+      !isPrivateAddress(req.socket.remoteAddress)) {
+    return writeJson(res, 403, { error: 'Use the board on the private LAN' })
+  }
+  if (!require('./inventory-board').authorized(req)) {
+    res.setHeader('www-authenticate', 'Basic realm="SpecDoc Inventory"')
+    return writeJson(res, 401, { error: 'Inventory login required' })
+  }
+  const { target, op, directory, url } = await readJsonBody(req)
+  const hosts = (process.env.SPECDOC_REFRESH_HOSTS || '185').split(',').map(h => h.trim())
+  if (typeof target !== 'string' || !/^[1-9][0-9]{0,2}$/.test(target) || +target > 254 ||
+      target === '142' || !hosts.includes(target) || !['add', 'list'].includes(op) ||
+      (op === 'add' && (typeof directory !== 'string' || directory.length > 512))) {
+    return writeJson(res, 400, { error: 'Invalid target or directory' })
+  }
+  const code = fs.readFileSync(path.join(__dirname, 'target-repository.py'), 'utf8')
+  const command = 'python3 -c ' + "'" + code.replaceAll("'", "'\\''") + "'"
+  const child = spawn('ssh', ['-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+    '-oConnectTimeout=8', '-oForwardAgent=no', '-oClearAllForwardings=yes',
+    'hp@192.168.1.' + target, command], { timeout: 190000 })
+  let out = ''
+  child.stdout.on('data', chunk => { out += chunk })
+  child.stderr.resume()
+  child.stdin.on('error', () => {})
+  child.on('error', () => {
+    if (!res.headersSent) writeJson(res, 502, { error: 'Could not launch SSH' })
+  })
+  child.on('close', status => {
+    if (res.headersSent) return
+    if (status === 0) {
+      try {
+        const result = JSON.parse(out)
+        return writeJson(res, result.ok ? 200 : 409, result)
+      } catch {}
+    }
+    writeJson(res, 502, { error: 'Target .' + target + ' unavailable. Check SSH keys, host key and Python 3.' })
+  })
+  child.stdin.end(JSON.stringify({ op, directory, url }))
+}
+
 async function handleRepoAdd (req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
@@ -578,7 +620,60 @@ const injectedUi = String.raw`
   setTimeout(placeHeaderButtons, 250)
   setTimeout(placeHeaderButtons, 1000)
 
+  const host = document.getElementById('refresh-host')
+  function targetLabels () {
+    const suffix = host && host.value ? ' (.' + host.value + ')' : ''
+    button.textContent = '+ Repository' + suffix
+    if (listButton) listButton.textContent = 'Repositories' + suffix
+  }
+  if (host) {
+    host.addEventListener('change', () => {
+      targetLabels()
+      const list = document.getElementById('benchmark-paths')
+      if (list) list.replaceChildren()
+      const field = document.querySelector('[name="targetDir"]')
+      if (field) field.value = '/data/projects/'
+    })
+    targetLabels()
+  }
+  async function remoteRepository (op, control) {
+    const target = host.value
+    const field = document.querySelector('[name="targetDir"]')
+    const directory = field ? field.value.trim() : ''
+    const label = '192.168.1.' + target
+    const url = op === 'add' ? window.prompt('GitHub or GitLab HTTPS URL to clone on ' + label) : ''
+    if (op === 'add' && !url) return
+    control.disabled = true
+    control.textContent = 'Checking .' + target + '…'
+    try {
+      const response = await fetch('/api/target-repository', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-specdoc-target': '1' },
+        body: JSON.stringify({target, op, directory, url})
+      })
+      const data = await response.json()
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Target operation failed')
+      if (op === 'list') {
+        if (host.value !== target) return
+        const rows = data.repositories
+        const list = document.getElementById('benchmark-paths')
+        if (list) list.replaceChildren(...rows.map(r => new Option(r.id,r.path)))
+        if (!rows.length) return window.alert('No target folders found.')
+        const choice = window.prompt(label + ' · Choose folder number\n' + rows.map((r,i) => (i+1) + '. ' + r.path).join('\n'))
+        if (choice && rows[Number(choice)-1]) field.value = rows[Number(choice)-1].path
+      } else {
+        if (host.value === target) field.value = data.path
+        window.alert(label + ' · ' + data.path)
+      }
+    } catch (err) {
+      window.alert(label + ' · ' + err.message)
+    } finally {
+      control.disabled = false
+      targetLabels()
+    }
+  }
+
   button.addEventListener('click', async () => {
+    if (host && host.value) return remoteRepository('add', button)
     const url = window.prompt(
       'GitHub repository URL (https://github.com/owner/repo)',
       'https://github.com/buildvoc/'
@@ -612,6 +707,7 @@ const injectedUi = String.raw`
 
   if (listButton) {
     listButton.addEventListener('click', async () => {
+      if (host && host.value) return remoteRepository('list', listButton)
       try {
         const response = await fetch('/api/repositories')
         const data = await response.json()
@@ -628,6 +724,8 @@ const injectedUi = String.raw`
 `
 
 function wrapHtmlResponse (req, res) {
+  // Benchmark previews and recording windows have their own controls.
+  if (req.url.split('?')[0] === '/api/pocketflow-lab') return
   if (req.method !== 'GET') return
   const accept = String(req.headers.accept || '')
   if (!accept.includes('text/html') && req.url !== '/') return
@@ -714,6 +812,13 @@ http.Server.prototype.emit = function (event, ...args) {
     try {
       pathname = new URL(req.url, 'http://127.0.0.1').pathname
     } catch {}
+
+    if (pathname === '/api/target-repository') {
+      targetRepo(req, res).catch(err => {
+        if (!res.headersSent) writeJson(res, 400, { error: err.message })
+      })
+      return true
+    }
 
     if (pathname === API_PATH) {
       handleRepoAdd(req, res).catch((err) => {

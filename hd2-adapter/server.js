@@ -53,10 +53,10 @@ const { createTraffic, createInventoryViews, sendRateLimit } = require('./hedged
 const hdTraffic = createTraffic()
 const inventoryViews = createInventoryViews()
 
-async function hdFetchJson (pathname) {
+async function hdFetchJson (pathname, timeoutMs = 10000) {
   const {response: res, text} = await hdTraffic.request(() => fetch(`${HD2_URL}${pathname}`, {
     headers: bearerHeaders(),
-    signal: AbortSignal.timeout(10000)
+    signal: AbortSignal.timeout(timeoutMs)
   }))
   if (!res.ok) throw new Error(`${pathname}: HedgeDoc HTTP ${res.status}${text ? `: ${text.slice(0, 240)}` : ''}`)
   return text ? JSON.parse(text) : null
@@ -422,7 +422,17 @@ const server = http.createServer(async (req, res) => {
       const api=require('./builds-adapter').stress
       const ctx={hdFetchJson,primaryAlias,normalizeTags,HD2_URL}
       try{
-        if(req.method==='GET')return sendJson(res,200,await api.benchTargets(ctx),h)
+        if(req.method==='GET'){
+          // Retry just the timed-out read, never a save or the entire catalogue.
+          const read = async pathname => {
+            try { return await hdFetchJson(pathname) }
+            catch(e){
+              if(!['TimeoutError','AbortError'].includes(e.name))throw e
+              return hdFetchJson(pathname,45000)
+            }
+          }
+          return sendJson(res,200,await api.benchTargets({...ctx,hdFetchJson:read}),h)
+        }
         if(req.method!=='POST'||req.headers['content-type']!=='application/json')return sendJson(res,405,{error:'POST JSON required'},h)
         const result=await api.saveStress(ctx,await readJsonBody(req),req.headers.cookie)
         inventoryViews.buildChanged();cache.expires=taskCache.expires=0

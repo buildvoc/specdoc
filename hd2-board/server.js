@@ -1815,15 +1815,21 @@ const server = http.createServer(async (req, res) => {
         return send(res,200,'text/html; charset=utf-8',require('./builds-board').marketplace(data,sharedNavbar('marketplace')),headers)
       }catch(e){return send(res,503,'text/plain','Draft unavailable. Check the private build and retry in a minute.',headers)}
     }
-    if((url.pathname==='/'&&url.searchParams.get('mode')==='benchmarks')||url.pathname==='/api/benchmarks'){
+    if((url.pathname==='/'&&url.searchParams.get('mode')==='benchmarks')||url.pathname==='/api/benchmarks'||url.pathname==='/api/pocketflow-lab'){
       const headers={'cache-control':'no-store','referrer-policy':'no-referrer'}
       if(!require('./inventory-board').authorized(req))return send(res,401,'text/plain','Login required',{...headers,'www-authenticate':'Basic realm="SpecDoc Inventory"'})
-      if(req.method==='GET'&&url.pathname==='/')return send(res,200,'text/html; charset=utf-8',sharedBoardPage(require('./builds-board').benchmarkPage(), 'benchmarks'),headers)
+      const lab = require('./pocketflow-lab')
+      if (url.pathname === '/api/pocketflow-lab') return lab.handle(req,res,readRequestBody)
+      if (req.method === 'GET' && url.pathname === '/') {
+        const page = sharedBoardPage(require('./builds-board').benchmarkPage(), 'benchmarks')
+        const html = await require('./refresh-results')(page, path.join(ROOT, 'logs/refresh-benchmarks'), esc)
+        return send(res, 200, 'text/html; charset=utf-8', lab.render(html), headers)
+      }
       const reply=(status,data)=>send(res,status,'application/json',JSON.stringify(data),headers)
       if(url.pathname!=='/api/benchmarks'||req.method!=='POST'||!['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)||req.headers['content-type']!=='application/json')return reply(403,{error:'Forbidden'})
       try{
         const input=JSON.parse(await readRequestBody(req,2048))
-        const data=await require('./builds-board').benchmarks.action(input,()=>sourceJson('/api/benchmark-builds',120000),async payload=>{
+        const data=await require('./builds-board').benchmarks.action(input,()=>require('./project-compare').builds(()=>sourceJson('/api/benchmark-builds',120000)),async payload=>{
           const r=await fetch(SOURCE+'/api/benchmark-builds',{method:'POST',headers:{'content-type':'application/json',cookie:req.headers.cookie||''},body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)})
           const out=await r.json()
           if(!r.ok||!out.ok)throw Error(out.error||'Unable to save the report')

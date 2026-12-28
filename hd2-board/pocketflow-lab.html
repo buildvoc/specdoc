@@ -1,0 +1,281 @@
+<section id="pf-lab" aria-labelledby="pf-title">
+<style>
+#pf-lab{margin:16px 0;min-width:0}
+#pf-lab .pf-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#pf-lab .pf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin:14px 0}
+#pf-lab label{display:grid;font-weight:600;gap:6px;min-width:0}
+#pf-lab input:not([type=checkbox]),#pf-lab select{box-sizing:border-box;width:100%;min-width:0;min-height:37px;font:inherit}
+#pf-lab h2{margin:0 auto 0 0}
+#pf-lab pre{background:#101a24;color:#d3f7e3;padding:14px;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;height:215px;overflow:auto;font:13px/1.55 monospace}
+#pf-lab button{min-height:36px}
+#pf-run{background:#2056ad;color:white;border-color:transparent}
+#pf-lab button:disabled{opacity:.55}
+#pf-lab p{overflow-wrap:anywhere}
+#pf-error{color:#b83a41}
+#pf-lab summary{cursor:pointer}
+</style>
+<div class="pf-row"><h2 id="pf-title">LLM benchmarks</h2>
+<a href="http://192.168.1.142:8180/memex-settings" target="_blank" rel="noreferrer">Memex model settings ↗</a></div>
+<p id="pf-spec">Generate linked chapters and an index in a private test folder. Specifications stay unchanged.</p>
+<form id="pf-form">
+<label>Benchmark<select id="pf-kind"><option value="project">PocketFlow · Project specifications</option><option value="website-v2">Website · Liphook bike shop</option></select></label>
+<button type="button" id="pf-switch" style="margin-top:8px">Try the Liphook website test</button>
+<div id="pf-brief" hidden><details><summary>Read the Liphook website brief</summary>
+<blockquote style="border-left:3px solid #2056ad;white-space:pre-line;padding:12px;margin:12px 0;background:var(--canvas)">CEDAR_PROMPT</blockquote></details>
+<label>Public build name for advert (optional)<input id="pf-name" maxlength="100" placeholder="This PC"></label>
+<p>One self-contained page with simulated bookings. The advert uses the measured time from request to full response.</p></div>
+<div class="pf-grid">
+<label>Source machine<select id="pf-host"></select></label>
+<label>Project directory<input required id="pf-directory" value="/data/projects/dashy"></label>
+<label>Source selection<select id="pf-size"><option value="sample">Sample · up to 8 whole files</option><option value="full">All supported code files</option></select></label>
+<label>Inference server<select id="pf-base"></select></label>
+<label>Model<select required id="pf-model"><option value="">Refresh models first</option></select></label>
+<label>Context budget · tokens<input required id="pf-context" type="number" min="2048" max="1048576" value="32768"></label>
+<label>Max prompt characters<input required id="pf-chars" type="number" min="1024" max="4000000" value="240000"></label>
+<label>Timeout · seconds<input required id="pf-timeout" type="number" min="10" max="3600" value="600"></label>
+<label>Temperature<input required id="pf-temperature" type="number" min="0" max="2" step="0.01" value="0.35"></label>
+</div>
+<div class="pf-row">
+<button type="button" id="pf-refresh">Test / Refresh models</button>
+<label style="display:flex;align-items:center"><input type="checkbox" id="pf-cache"> Reuse llama.cpp prompt cache</label>
+<span id="pf-cap"></span>
+</div>
+<p>The budget limits this test. It cannot increase the server window. Use the active model’s context if the server does not report it.</p>
+<div class="pf-row"><button type="button" id="pf-load">Load Memex defaults</button><span id="pf-profile">Test changes do not update Memex.</span></div>
+<p id="pf-error" role="alert"></p>
+<div class="pf-row"><button id="pf-run" disabled>Run PocketFlow</button><button id="pf-live" type="submit" disabled style="background:#08775b;color:white">Build A · Live PocketFlow ↗</button><button id="pf-live-web" type="button" disabled style="background:#0757aa;color:white">Build A · Live website ↗</button><button id="pf-stop" type="button" disabled>Stop test</button><strong id="pf-status" role="status">Idle</strong></div>
+<div id="pf-live-note"><small>Live website runs the Liphook brief. Live PocketFlow shows generated text from the selected project. Review recordings before sharing.</small></div>
+<a id="pf-reopen" hidden target="_blank" rel="noopener noreferrer">Open Build A showcase ↗</a>
+</form>
+<p id="pf-metrics"></p>
+<p><strong id="pf-ram">System RAM · awaiting test</strong></p>
+<div id="pf-website" hidden><a id="pf-preview" target="_blank" rel="noopener noreferrer">View website ↗</a>
+<button type="button" id="pf-copy">Copy advert</button>
+<textarea id="pf-advert" readonly aria-label="Advert text" style="box-sizing:border-box;width:100%;min-height:145px;margin:10px 0;font:inherit"></textarea>
+<small>Check the build name, website and booking demo before sharing. Preview links require board access.</small></div>
+<pre id="pf-terminal" aria-label="Read-only PocketFlow terminal" tabindex="0">Ready.</pre>
+<details><summary>Recent tests</summary><div id="pf-history"></div></details>
+<script>
+;(()=>{
+const el=k=>document.getElementById('pf-'+k)
+const api=async body=>{
+  const r=await fetch('/api/pocketflow-lab',body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+  if(r.status===401)throw Error('Sign in again to access Benchmarks.')
+  const v=await r.json()
+  if(!r.ok)throw Error(v.error||'Request failed')
+  return v
+}
+const error=e=>{el('error').textContent=e.message||String(e)}
+const fill=(k,items)=>el(k).replaceChildren(...items.map(x=>new Option(x,x)))
+let current=null,ready=false,busy=false,init=false,sequence=0
+const isWeb=()=>el('kind').value==='website-v2'
+el('switch').onclick=()=>{el('kind').value=isWeb()?'project':'website-v2';el('kind').onchange()}
+el('kind').onchange=()=>{
+  el('switch').textContent=isWeb()?'Switch to PocketFlow':'Try the Liphook website test'
+  for(const k of ['host','size','directory']){
+    el(k).disabled=isWeb()
+    el(k).parentElement.style.display=isWeb()?'none':''
+  }
+  el('live').hidden=isWeb()
+  el('live-note').hidden=isWeb()
+  buttons()
+  el('brief').hidden=!isWeb()
+  el('spec').hidden=isWeb()
+  el('run').textContent=isWeb()?'Generate website':'Run PocketFlow'
+}
+el('copy').onclick=async()=>{
+  const field=el('advert')
+  field.select()
+  try{
+    if(navigator.clipboard)await navigator.clipboard.writeText(field.value)
+    else if(!document.execCommand('copy'))throw Error()
+    el('copy').textContent='Copied'
+  }catch{el('copy').textContent='Press Ctrl+C to copy'}
+}
+function buttons(){
+  el('stop').disabled=!current||busy
+  el('run').disabled=!!current||!ready||busy
+  el('live').disabled=el('run').disabled||isWeb()
+  el('live-web').disabled=el('run').disabled
+}
+function reset(){
+  sequence++
+  ready=false
+  el('model').replaceChildren(new Option('Refresh models first',''))
+  el('cap').textContent=''
+  el('cache').disabled=el('base').value.includes(':11434/')
+  buttons()
+}
+async function refresh(wanted){
+  reset()
+  const n=sequence
+  el('error').textContent=''
+  el('cap').textContent='Connecting…'
+  try {
+    const r=await api({action:'models',base:el('base').value})
+    if(n!==sequence)return
+    fill('model',r.models)
+    if(wanted && r.models.includes(wanted))el('model').value=wanted
+    else if(wanted||r.models.length>1){
+      el('model').prepend(new Option('Select available model',''))
+      el('model').value=''
+    }
+    el('cap').textContent=r.context?'Server context '+r.context+' tokens':'Server context unavailable · verify manually'
+    if(r.context && +el('context').value>r.context){
+      el('context').value=r.context
+      el('cap').textContent+=' · budget reduced to fit'
+    }
+    ready=true
+  }catch(e){if(n===sequence){el('cap').textContent='';error(e)}}
+  buttons()
+}
+function describe(r){
+  const total=k=>r.calls.length&&r.calls.every(c=>Number.isFinite(c[k]))?r.calls.reduce((n,c)=>n+c[k],0):null
+  const secs=total('seconds'),out=total('output')
+  return [r.workload==='website-v2'?'Cedar Street Bikes · Liphook':r.workload==='website-v1'?'Cedar Street Bikes · Denver':r.directory,r.model,'context budget '+r.context,r.serverContext?'server '+r.serverContext:'server context unknown',
+    'prompt '+(total('prompt')??'—'),'output '+(out??'—'),secs&&out!=null?(out/secs).toFixed(2)+' output tok/s incl. prompt':'',
+    r.seconds?r.seconds.toFixed(1)+' s':'',r.workload?.startsWith('website-')?'website':r.sample?'sample':'all code'].filter(Boolean).join(' · ')
+}
+function show(r){
+  if(!r)return
+  el('reopen').hidden=!r.live
+  if(r.live)el('reopen').textContent=r.workload==='website-v2'?'Open live website ↗':'Open Build A showcase ↗'
+  if(r.live)el('reopen').href='/api/pocketflow-lab?showcase='+encodeURIComponent(r.id)
+  el('status').textContent=r.status
+  el('website').hidden=!r.advert
+  if(r.advert&&el('website').dataset.id!==r.id){
+    el('website').dataset.id=r.id
+    el('preview').href='/api/pocketflow-lab?preview='+encodeURIComponent(r.id)
+    el('advert').value=r.advert
+    el('copy').textContent='Copy advert'
+  }
+  el('metrics').textContent=describe(r)
+  el('ram').textContent=r.ramLabel||(r.status==='running'?'System RAM · waiting for samples':'System RAM unavailable')
+  const t=el('terminal'),text=r.lines.join('\n')||'Starting…'
+  if(text!==t.textContent){t.textContent=text;t.scrollTop=t.scrollHeight}
+}
+async function poll(){
+  const v=await api()
+  if(!init){
+    fill('host',v.hosts);fill('base',v.profiles);init=true
+    if(v.hosts.includes('185'))el('host').value='185'
+    reset()
+  }
+  if(current && !v.active && typeof DOMParser!=='undefined'){
+    const r=await fetch(location.href,{cache:'no-store'})
+    if(r.ok){
+      const page=new DOMParser().parseFromString(await r.text(),'text/html')
+      for(const id of ['builder-overview','refresh-results','pf-compare']){
+        const next=page.getElementById(id)
+        if(next)document.getElementById(id)?.replaceWith(next)
+      }
+    }
+  }
+  current=v.active
+  buttons()
+  show(current||v.history[0])
+  const h=el('history')
+  const key=v.history.map(r=>r.id).join(',')
+  if(h.dataset.key!==key){
+    h.dataset.key=key
+    h.replaceChildren(...v.history.map(r=>{
+      const d=document.createElement('details'),s=document.createElement('summary'),t=document.createElement('pre')
+      s.textContent=new Date(r.started).toLocaleString()+' · '+r.status+' · '+describe(r)+' · '+r.ramLabel
+      t.textContent=r.lines.join('\n');d.append(s,t)
+      if(r.live){
+        const link=document.createElement('a')
+        link.href='/api/pocketflow-lab?showcase='+encodeURIComponent(r.id)
+        link.target='_blank';link.rel='noopener';link.textContent='Build A result and caption'
+        d.append(link)
+      }
+      if(r.advert){
+        const a=document.createElement('a')
+        a.href='/api/pocketflow-lab?preview='+encodeURIComponent(r.id)
+        a.target='_blank';a.rel='noopener noreferrer';a.textContent='View website and advert'
+        d.append(a)
+      }
+      return d
+    }))
+  }
+}
+async function act(body,popup){
+  busy=true;buttons();el('error').textContent=''
+  try{
+    const started=await api(body)
+    if(popup&&!popup.closed)popup.location.replace('/api/pocketflow-lab?showcase='+encodeURIComponent(started.id)+'&record=1')
+    await poll()
+  }catch(e){if(popup&&!popup.closed&&popup.location.href==='about:blank')popup.close();error(e)}finally{busy=false;buttons()}
+}
+el('base').onchange=reset
+el('refresh').onclick=()=>refresh(el('model').value)
+el('stop').onclick=()=>current&&act({action:'stop',id:current.id})
+el('live-web').onclick=()=>{
+  el('kind').value='website-v2'
+  el('kind').onchange()
+  if(el('form').reportValidity())launch(true)
+}
+el('form').onsubmit=e=>{
+  e.preventDefault()
+  launch(e.submitter===el('live'))
+}
+function launch(live){
+  if(!ready||busy||current)return
+  const req={action:'start',cache:el('cache').checked,sample:el('size').value==='sample'}
+  for(const k of ['base','model','host','directory'])req[k]=el(k).value.trim()
+  for(const k of ['temperature','context','chars','timeout'])req[k]=Number(el(k).value)
+  if(isWeb()){req.workload='website-v2';req.publicName=el('name').value}
+  if(live){
+    const popup=window.open('about:blank','_blank','popup,width=1190,height=850,resizable=yes,scrollbars=yes')
+    if(!popup)return error('Allow pop-ups and click the live button again.')
+    popup.document.body.textContent='Checking the selected model…'
+    req.live=true
+    return act(req,popup)
+  }
+  act(req)
+}
+el('load').onclick=async()=>{
+  const button=el('load')
+  button.disabled=true
+  el('profile').textContent='Reading Memex…'
+  try {
+    const p=await api({action:'memex'})
+    el('base').value=p.base
+    for(const k of ['context','chars','temperature','timeout'])el(k).value=p[k]
+    el('cache').checked=p.cache
+    el('profile').textContent='Memex · '+p.provider+' · '+p.model+' · saved context '+p.context
+    await refresh(p.model)
+    if(ready&&!el('model').value)error('Saved model unavailable. Select a model returned by the server.')
+  }catch(e){
+    el('profile').textContent='Memex unavailable. You can use the test fields.'
+    error(e)
+  }finally{button.disabled=false}
+}
+document.addEventListener('input',e=>{
+  if(e.target.id!=='pf-filter')return
+  const value=e.target.value.trim().toLowerCase()
+  for(const row of document.querySelectorAll('#pf-compare tbody tr'))row.hidden=!row.textContent.toLowerCase().includes(value)
+})
+window.updateBuildOverview=async()=>{
+  try {
+    const r=await fetch('/api/pocketflow-lab?overview=1',{cache:'no-store'})
+    if(!r.ok)return
+    const doc=new DOMParser().parseFromString((await r.json()).html,'text/html')
+    const panel=doc.getElementById('builder-overview')
+    if(panel)document.getElementById('builder-overview')?.replaceWith(panel)
+  }catch{}
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  const tools=document.createElement('details')
+  tools.className='bs-fold'
+  tools.innerHTML='<summary>Engine status and GPU efficiency</summary>'
+  for(const id of ['specdoc-engine-card','sd-meters']){
+    const box=document.getElementById(id)
+    if(box)tools.append(box)
+  }
+  if(tools.children.length>1)el('lab').after(tools)
+})
+async function tick(){try{await poll()}catch(e){error(e)}finally{setTimeout(tick,2000)}}
+tick()
+})()
+</script>
+</section>
